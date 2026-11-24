@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>GreenChoice - Complete Multi-Screen Preview</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Sleek mobile frame scrollbar */
+    ::-webkit-scrollbar { width: 3px; }
+    ::-webkit-scrollbar-thumb { background: #8AA6B8; border-radius: 4px; }
+    * { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .screen-view { display: none; }
+    .screen-view.active { display: block; }
+  </style>
+</head>
+<body class="bg-[#D8E2E8] text-[#24343A] antialiased p-4 m-0 flex flex-col items-center justify-center min-h-screen">
+
+  <!-- Mobile Device Shell -->
+  <div class="w-full max-w-sm bg-[#EAF0F4] rounded-[42px] shadow-2xl border-[6px] border-[#1C2B30] overflow-hidden flex flex-col h-[770px] relative">
+    
+    <!-- Android Top Status Bar -->
+    <div class="px-7 pt-3.5 pb-1 flex justify-between items-center text-xs text-[#71818A] font-semibold select-none bg-[#EAF0F4]">
+      <span id="clock" class="tracking-tight">09:41</span>
+      <div class="flex items-center space-x-2 text-[10px]">
+        <span class="font-bold text-[#285C52]">5G</span>
+        <span>📶</span>
+        <span>94%</span>
+      </div>
+    </div>
+
+    <!-- Scrollable Main Content Container -->
+    <div id="content-container" class="flex-1 overflow-y-auto px-5 py-3 space-y-4">
+      
+      <!-- ============================================== -->
+      <!-- SCREEN 1: HOME -->
+      <!-- ============================================== -->
+      <div id="screen-home" class="screen-view active space-y-4">
+        <!-- Header -->
+        <div class="pt-1.5 flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-[#285C52] flex items-center justify-center shadow-sm">
+            <span class="text-base">🌱</span>
+          </div>
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight text-[#285C52] leading-none">GreenChoice</h1>
+            <p class="text-xs text-[#71818A] mt-1 font-medium">AI-powered sustainable shopping</p>
+          </div>
+        </div>
+
+        <!-- Search Bar (No barcode icon) -->
+        <div class="relative">
+          <input 
+            id="home-search"
+            type="text" 
+            placeholder="Search products and brands"
+            class="w-full pl-10 pr-4 py-3 text-xs rounded-2xl border border-[#DCE5E9] bg-white text-[#24343A] placeholder-[#71818A] shadow-[0_2px_6px_rgba(40,92,82,0.04)] focus:outline-none focus:border-[#285C52] transition"
+            oninput="filterHomeSwaps()"
+          />
+          <span class="absolute left-3.5 top-3 text-[#285C52] text-sm font-bold">🔍</span>
+        </div>
+
+        <!-- Monthly Impact Hero Card (Clickable to Impact Tab) -->
+        <div onclick="switchTab(2)" class="relative overflow-hidden p-5 rounded-[22px] shadow-md border border-[#285C52]/30 text-white cursor-pointer hover:opacity-95 transition" style="background: linear-gradient(135deg, #285C52 0%, #1E463E 100%);">
+          <div class="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-[#B9D6C8]/10 pointer-events-none"></div>
+          <div class="absolute right-10 -bottom-8 w-20 h-20 rounded-full bg-[#8AA6B8]/15 pointer-events-none"></div>
+
+          <div class="relative z-10">
+            <div class="flex justify-between items-center">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-[#B9D6C8]">Your Monthly Impact</span>
+              <span class="px-3 py-1 rounded-full bg-[#B9D6C8] text-[#18453B] text-[11px] font-extrabold shadow-sm">Grade A</span>
+            </div>
+
+            <div class="mt-3.5">
+              <p class="text-[26px] font-extrabold tracking-tight text-white leading-tight">14.2 kg CO₂ saved</p>
+              <div class="flex items-center space-x-2 mt-1.5 text-xs text-[#EAF0F4]/90 font-medium">
+                <span class="w-2 h-2 rounded-full bg-[#B9D6C8] shadow-[0_0_6px_#B9D6C8]"></span>
+                <span>Top 8% in your community</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Actions: Ask GreenChoice & View My Impact -->
+        <div>
+          <p class="text-xs font-bold text-[#24343A] mb-2.5">Quick Actions</p>
+          <div class="grid grid-cols-2 gap-3">
+            
+            <!-- Quick Action 1: Ask GreenChoice (opens Ask tab) -->
+            <div 
+              onclick="switchTab(1)"
+              class="bg-[#E2EFE8] p-3.5 rounded-[18px] border border-[#DCE5E9] shadow-sm cursor-pointer hover:border-[#285C52] transition active:scale-[0.98] flex items-center space-x-3"
+            >
+              <div class="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-lg shrink-0 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+                ✨
+              </div>
+              <div>
+                <p class="text-xs font-bold text-[#24343A]">Ask GreenChoice</p>
+                <p class="text-[10px] text-[#71818A] font-medium">AI Shopping Advisor</p>
+              </div>
+            </div>
+
+            <!-- Quick Action 2: View My Impact (opens Impact tab) -->
+            <div 
+              onclick="switchTab(2)"
+              class="bg-[#DFE9EF] p-3.5 rounded-[18px] border border-[#DCE5E9] shadow-sm cursor-pointer hover:border-[#285C52] transition active:scale-[0.98] flex items-center space-x-3"
+            >
+              <div class="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-lg shrink-0 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+                📊
+              </div>
+              <div>
+                <p class="text-xs font-bold text-[#24343A]">View My Impact</p>
+                <p class="text-[10px] text-[#71818A] font-medium">Track Your Savings</p>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Your Shopping Assistant Card -->
+        <div
+          id="shopping-assistant-card"
+          class="rounded-[22px] p-5 shadow-md"
+          style="background: linear-gradient(135deg, #285C52, #1E463E);"
+        >
+          <!-- Header row -->
+          <div class="flex items-center space-x-3 mb-3">
+            <div class="w-11 h-11 rounded-[14px] flex items-center justify-center text-xl" style="background: rgba(255,255,255,0.18);">
+              🌿
+            </div>
+            <div>
+              <p class="text-sm font-bold text-white">Your Shopping Assistant</p>
+              <p class="text-[10px]" style="color: rgba(255,255,255,0.75);">Floating GreenChoice Assistant</p>
+            </div>
+          </div>
+
+          <!-- Description -->
+          <p class="text-xs mb-3" style="color: rgba(255,255,255,0.80); line-height:1.5;">
+            Get instant sustainability insights while shopping across your favourite apps.
+          </p>
+
+          <!-- Permission status -->
+          <div id="perm-status-row" class="flex items-center space-x-2 mb-3">
+            <div id="perm-dot" class="w-2 h-2 rounded-full" style="background:#FFB74D;"></div>
+            <span id="perm-label" class="text-[11px] font-semibold" style="color:#FFB74D;">Overlay permission required</span>
+          </div>
+
+          <!-- Active status (hidden until running) -->
+          <div id="active-status-row" class="hidden flex items-center space-x-2 mb-3">
+            <div class="w-2 h-2 rounded-full" style="background:#B9D6C8;"></div>
+            <span class="text-[11px] font-semibold" style="color:#B9D6C8;">Assistant is active</span>
+          </div>
+
+          <!-- Action buttons -->
+          <div id="btn-grant" class="flex space-x-2.5">
+            <button
+              onclick="grantOverlayPermission()"
+              class="flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer transition active:scale-[0.98]"
+              style="background:white; color:#285C52;"
+            >
+              Grant Permission
+            </button>
+          </div>
+
+          <div id="btn-enable" class="hidden flex space-x-2.5">
+            <button
+              onclick="enableAssistant()"
+              class="flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer transition active:scale-[0.98]"
+              style="background:white; color:#285C52;"
+            >
+              Enable Floating Assistant
+            </button>
+          </div>
+
+          <div id="btn-active" class="hidden flex space-x-2.5">
+            <button
+              class="flex-1 py-2 rounded-xl text-xs font-bold cursor-not-allowed"
+              style="background:rgba(255,255,255,0.25); color:rgba(255,255,255,0.6);"
+            >
+              Active ✓
+            </button>
+            <button
+              onclick="disableAssistant()"
+              class="flex-1 py-2 rounded-xl text-xs font-semibold cursor-pointer border transition active:scale-[0.98]"
+              style="border-color:rgba(255,255,255,0.7); color:white; background:transparent;"
+            >
+              Disable
+            </button>
+          </div>
+
+          <!-- Supported apps note -->
+          <p class="text-[10px] mt-3" style="color:rgba(255,255,255,0.55);">
+            Works over: Amazon • Flipkart • Myntra (requires testing on physical device)
+          </p>
+        </div>
+
+        <!-- AI Recommended Swaps -->
+        <div>
+          <div class="flex justify-between items-center mb-2.5">
+            <p class="text-xs font-bold text-[#24343A]">AI Recommended Swaps</p>
+            <span id="home-swap-count" class="px-2 py-0.5 rounded-lg bg-[#DFE9EF] text-[#285C52] text-[10px] font-bold">3 recommendations</span>
+          </div>
+          
+          <div id="home-swap-list" class="space-y-3">
+            
+            <!-- Swap 1: Bamboo Toothbrush -->
+            <div 
+              class="home-swap-item bg-white p-3.5 rounded-[20px] border border-[#DCE5E9] shadow-[0_2px_6px_rgba(0,0,0,0.03)] cursor-pointer hover:border-[#285C52] transition flex items-center space-x-3.5"
+              onclick="openProductDetails('1')"
+            >
+              <div class="w-12 h-12 rounded-xl bg-[#EAF0F4] border border-[#DCE5E9] flex items-center justify-center text-2xl shrink-0">
+                🎋
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex justify-between items-center">
+                  <p class="text-xs font-bold text-[#24343A] truncate">Bamboo Toothbrush</p>
+                  <span class="px-2 py-0.5 rounded-md bg-[#B9D6C8] text-[#18453B] text-[10px] font-bold shrink-0">Grade A</span>
+                </div>
+                <p class="text-[11px] text-[#71818A] mt-0.5 font-medium">Replaces plastic toothbrush</p>
+                <div class="flex items-center space-x-1 mt-1 text-[11px] font-bold text-[#285C52]">
+                  <span>🌿</span>
+                  <span>92% less plastic footprint</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Swap 2: Eco Laundry Sheets -->
+            <div 
+              class="home-swap-item bg-white p-3.5 rounded-[20px] border border-[#DCE5E9] shadow-[0_2px_6px_rgba(0,0,0,0.03)] cursor-pointer hover:border-[#285C52] transition flex items-center space-x-3.5"
+              onclick="openProductDetails('2')"
+            >
+              <div class="w-12 h-12 rounded-xl bg-[#EAF0F4] border border-[#DCE5E9] flex items-center justify-center text-2xl shrink-0">
+                📦
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex justify-between items-center">
+                  <p class="text-xs font-bold text-[#24343A] truncate">Eco Laundry Sheets</p>
+                  <span class="px-2 py-0.5 rounded-md bg-[#B9D6C8] text-[#18453B] text-[10px] font-bold shrink-0">Grade A+</span>
+                </div>
+                <p class="text-[11px] text-[#71818A] mt-0.5 font-medium">Replaces standard liquid jug (2.5L)</p>
+                <div class="flex items-center space-x-1 mt-1 text-[11px] font-bold text-[#285C52]">
+                  <span>🌿</span>
+                  <span>80% less shipping carbon</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Swap 3: Solid Shampoo Bar -->
+            <div 
+              class="home-swap-item bg-white p-3.5 rounded-[20px] border border-[#DCE5E9] shadow-[0_2px_6px_rgba(0,0,0,0.03)] cursor-pointer hover:border-[#285C52] transition flex items-center space-x-3.5"
+              onclick="openProductDetails('3')"
+            >
+              <div class="w-12 h-12 rounded-xl bg-[#EAF0F4] border border-[#DCE5E9] flex items-center justify-center text-2xl shrink-0">
+                🧼
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex justify-between items-center">
+                  <p class="text-xs font-bold text-[#24343A] truncate">Solid Shampoo Bar</p>
+                  <span class="px-2 py-0.5 rounded-md bg-[#B9D6C8] text-[#18453B] text-[10px] font-bold shrink-0">Grade A</span>
+                </div>
+                <p class="text-[11px] text-[#71818A] mt-0.5 font-medium">Replaces 3 plastic bottles</p>
+                <div class="flex items-center space-x-1 mt-1 text-[11px] font-bold text-[#285C52]">
+                  <span>🌿</span>
+                  <span>75% less plastic & water</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================================== -->
+      <!-- SCREEN 2: ASK GREENCHOICE -->
+      <!-- ============================================== -->
+      <div id="screen-ask" class="screen-view space-y-3.5">
+        <!-- Header -->
+        <div class="pt-1.5 flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-[#285C52] flex items-center justify-center shadow-sm">
+            <span class="text-base">✨</span>
+          </div>
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight text-[#285C52] leading-none">Ask GreenChoice</h1>
+            <p class="text-xs text-[#71818A] mt-1 font-medium">Your personal sustainable shopping advisor</p>
+          </div>
+        </div>
+
+        <!-- Welcome Card -->
+        <div class="bg-[#E2EFE8] p-4 rounded-[20px] border border-[#DCE5E9]">
+          <div class="flex items-center space-x-2">
+            <span class="text-lg">🌿</span>
+            <p class="text-sm font-bold text-[#285C52]">Hi! I'm GreenChoice AI</p>
+          </div>
+          <p class="text-xs text-[#24343A] mt-1.5 leading-relaxed">
+            Ask me anything about sustainable shopping. I can help you discover greener alternatives and make better product choices.
+          </p>
+        </div>
+
+        <!-- Suggested Questions -->
+        <div>
+          <p class="text-[11px] font-bold text-[#71818A] mb-1.5">Suggested Questions</p>
+          <div class="flex gap-2 overflow-x-auto pb-1" style="scrollbar-width: none;">
+            <button onclick="askPreset('Is this product sustainable?')" class="whitespace-nowrap px-3 py-1.5 rounded-xl bg-white border border-[#DCE5E9] text-[11px] font-semibold text-[#285C52] hover:bg-[#E2EFE8]">
+              Is this product sustainable?
+            </button>
+            <button onclick="askPreset('Suggest an eco-friendly alternative.')" class="whitespace-nowrap px-3 py-1.5 rounded-xl bg-white border border-[#DCE5E9] text-[11px] font-semibold text-[#285C52] hover:bg-[#E2EFE8]">
+              Suggest an eco-friendly alternative
+            </button>
+            <button onclick="askPreset('Which material is better for the environment?')" class="whitespace-nowrap px-3 py-1.5 rounded-xl bg-white border border-[#DCE5E9] text-[11px] font-semibold text-[#285C52] hover:bg-[#E2EFE8]">
+              Which material is better?
+            </button>
+            <button onclick="askPreset('How can I reduce plastic waste while shopping?')" class="whitespace-nowrap px-3 py-1.5 rounded-xl bg-white border border-[#DCE5E9] text-[11px] font-semibold text-[#285C52] hover:bg-[#E2EFE8]">
+              Reduce plastic waste
+            </button>
+          </div>
+        </div>
+
+        <!-- Chat History -->
+        <div id="chat-messages" class="space-y-3 min-h-[200px] max-h-[300px] overflow-y-auto pr-1">
+          <div class="flex items-start space-x-2">
+            <div class="w-7 h-7 rounded-full bg-[#285C52] flex items-center justify-center text-xs shrink-0">🌿</div>
+            <div class="bg-white p-3 rounded-2xl rounded-tl-sm border border-[#DCE5E9] text-xs text-[#24343A] max-w-[85%] leading-relaxed">
+              Welcome to GreenChoice AI! Ask me about ingredients, lifecycle packaging, or carbon footprint calculations.
+            </div>
+          </div>
+        </div>
+
+        <!-- Typing Indicator (hidden by default) -->
+        <div id="chat-typing" class="hidden flex items-center space-x-2 text-xs text-[#71818A] pl-2">
+          <span class="animate-spin text-[#285C52]">⏳</span>
+          <span>GreenChoice AI is analyzing...</span>
+        </div>
+
+        <!-- Input Bar -->
+        <div class="flex items-center space-x-2 pt-1">
+          <input 
+            id="chat-input"
+            type="text" 
+            placeholder="Ask about packaging, ingredients, or swaps..."
+            class="flex-1 px-3.5 py-2.5 text-xs rounded-2xl border border-[#DCE5E9] bg-white text-[#24343A] placeholder-[#71818A] focus:outline-none focus:border-[#285C52]"
+            onkeydown="if(event.key === 'Enter') sendChatMessage()"
+          />
+          <button onclick="sendChatMessage()" class="w-10 h-10 rounded-2xl bg-[#285C52] hover:bg-[#1E463E] text-white flex items-center justify-center shrink-0 shadow-sm">
+            ➤
+          </button>
+        </div>
+      </div>
+
+      <!-- ============================================== -->
+      <!-- SCREEN 3: IMPACT -->
+      <!-- ============================================== -->
+      <div id="screen-impact" class="screen-view space-y-4">
+        <!-- Header -->
+        <div class="pt-1.5 flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-[#285C52] flex items-center justify-center shadow-sm">
+            <span class="text-base">📊</span>
+          </div>
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight text-[#285C52] leading-none">My Impact</h1>
+            <p class="text-xs text-[#71818A] mt-1 font-medium">Your choices make a difference</p>
+          </div>
+        </div>
+
+        <!-- Demo Disclaimer Banner -->
+        <div class="bg-[#DFE9EF] p-2.5 rounded-xl border border-[#DCE5E9] flex items-center space-x-2">
+          <span>ℹ️</span>
+          <span class="text-[11px] text-[#285C52] font-semibold">Sample demonstration data. Connect backend to track real purchases.</span>
+        </div>
+
+        <!-- Overall Impact Hero Card -->
+        <div class="p-5 rounded-[22px] text-white shadow-md border border-[#285C52]/30" style="background: linear-gradient(135deg, #285C52 0%, #1E463E 100%);">
+          <div class="flex justify-between items-center mb-3">
+            <span class="text-[10px] font-bold tracking-wider text-[#B9D6C8] uppercase">Total Footprint Saved</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#B9D6C8] text-[#18453B] text-[10px] font-extrabold">All-Time</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center pt-1">
+            <div>
+              <p class="text-xl font-bold text-white">48.6 kg</p>
+              <p class="text-[10px] text-[#B9D6C8] mt-0.5">CO₂ Saved</p>
+            </div>
+            <div>
+              <p class="text-xl font-bold text-white">340 L</p>
+              <p class="text-[10px] text-[#B9D6C8] mt-0.5">Water Saved</p>
+            </div>
+            <div>
+              <p class="text-xl font-bold text-white">3.8 kg</p>
+              <p class="text-[10px] text-[#B9D6C8] mt-0.5">Plastic Cut</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Metric Cards -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="bg-white p-3 rounded-2xl border border-[#DCE5E9] shadow-sm">
+            <div class="w-7 h-7 rounded-lg bg-[#E2EFE8] flex items-center justify-center text-xs">☁️</div>
+            <p class="text-sm font-bold text-[#24343A] mt-2">14.2 kg</p>
+            <p class="text-[10px] text-[#71818A]">CO₂ Saved</p>
+            <p class="text-[9px] font-semibold text-[#285C52] mt-0.5">This Month</p>
+          </div>
+          <div class="bg-white p-3 rounded-2xl border border-[#DCE5E9] shadow-sm">
+            <div class="w-7 h-7 rounded-lg bg-[#DFE9EF] flex items-center justify-center text-xs">💧</div>
+            <p class="text-sm font-bold text-[#24343A] mt-2">96 L</p>
+            <p class="text-[10px] text-[#71818A]">Water Saved</p>
+            <p class="text-[9px] font-semibold text-[#285C52] mt-0.5">This Month</p>
+          </div>
+          <div class="bg-white p-3 rounded-2xl border border-[#DCE5E9] shadow-sm">
+            <div class="w-7 h-7 rounded-lg bg-[#E2EFE8] flex items-center justify-center text-xs">♻️</div>
+            <p class="text-sm font-bold text-[#24343A] mt-2">1,120 g</p>
+            <p class="text-[10px] text-[#71818A]">Plastic Cut</p>
+            <p class="text-[9px] font-semibold text-[#285C52] mt-0.5">This Month</p>
+          </div>
+        </div>
+
+        <!-- Monthly Progress Chart -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9] shadow-sm">
+          <div class="flex justify-between items-center mb-3">
+            <p class="text-xs font-bold text-[#24343A]">Monthly Progress (kg CO₂)</p>
+            <span class="text-[10px] font-bold text-[#285C52]">+28% growth</span>
+          </div>
+          <div class="flex items-end justify-between h-20 px-2 pt-2 border-b border-[#DCE5E9]">
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-[9px] text-[#71818A]">4.2</span>
+              <div class="w-5 bg-[#8AA6B8] rounded-t-sm" style="height: 22px;"></div>
+              <span class="text-[9px] text-[#24343A] mt-1">Jun</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-[9px] text-[#71818A]">6.8</span>
+              <div class="w-5 bg-[#8AA6B8] rounded-t-sm" style="height: 35px;"></div>
+              <span class="text-[9px] text-[#24343A] mt-1">Jul</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-[9px] text-[#71818A]">8.4</span>
+              <div class="w-5 bg-[#8AA6B8] rounded-t-sm" style="height: 44px;"></div>
+              <span class="text-[9px] text-[#24343A] mt-1">Aug</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-[9px] text-[#71818A]">11.1</span>
+              <div class="w-5 bg-[#8AA6B8] rounded-t-sm" style="height: 56px;"></div>
+              <span class="text-[9px] text-[#24343A] mt-1">Sep</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-[9px] text-[#71818A]">12.8</span>
+              <div class="w-5 bg-[#8AA6B8] rounded-t-sm" style="height: 64px;"></div>
+              <span class="text-[9px] text-[#24343A] mt-1">Oct</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-[9px] font-bold text-[#285C52]">14.2</span>
+              <div class="w-5 bg-[#285C52] rounded-t-sm" style="height: 72px;"></div>
+              <span class="text-[9px] font-bold text-[#285C52] mt-1">Nov</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Purchase History & Swaps -->
+        <div>
+          <p class="text-xs font-bold text-[#24343A] mb-2">Purchase History & Analysed Swaps</p>
+          <div class="space-y-2">
+            <div onclick="openProductDetails('1')" class="bg-white p-3 rounded-xl border border-[#DCE5E9] flex items-center justify-between cursor-pointer hover:border-[#285C52]">
+              <div class="flex items-center space-x-2.5">
+                <span class="text-lg">🎋</span>
+                <div>
+                  <p class="text-xs font-bold text-[#24343A]">Bamboo Toothbrush (Pack of 4)</p>
+                  <p class="text-[10px] text-[#71818A]">Nov 14 • 0.96 kg CO₂ saved</p>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-[#B9D6C8] text-[#18453B] text-[10px] font-bold">Grade A</span>
+            </div>
+            <div onclick="openProductDetails('2')" class="bg-white p-3 rounded-xl border border-[#DCE5E9] flex items-center justify-between cursor-pointer hover:border-[#285C52]">
+              <div class="flex items-center space-x-2.5">
+                <span class="text-lg">📦</span>
+                <div>
+                  <p class="text-xs font-bold text-[#24343A]">Eco Laundry Detergent Sheets</p>
+                  <p class="text-[10px] text-[#71818A]">Nov 02 • 1.80 kg CO₂ saved</p>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-[#B9D6C8] text-[#18453B] text-[10px] font-bold">Grade A+</span>
+            </div>
+            <div onclick="openProductDetails('3')" class="bg-white p-3 rounded-xl border border-[#DCE5E9] flex items-center justify-between cursor-pointer hover:border-[#285C52]">
+              <div class="flex items-center space-x-2.5">
+                <span class="text-lg">🧼</span>
+                <div>
+                  <p class="text-xs font-bold text-[#24343A]">Organic Solid Shampoo Bar</p>
+                  <p class="text-[10px] text-[#71818A]">Oct 28 • 0.65 kg CO₂ saved</p>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-[#B9D6C8] text-[#18453B] text-[10px] font-bold">Grade A</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================================== -->
+      <!-- SCREEN 4: SETTINGS -->
+      <!-- ============================================== -->
+      <div id="screen-settings" class="screen-view space-y-3.5">
+        <!-- Header -->
+        <div class="pt-1.5 flex items-center space-x-3">
+          <div class="w-9 h-9 rounded-xl bg-[#285C52] flex items-center justify-center shadow-sm">
+            <span class="text-base">⚙️</span>
+          </div>
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight text-[#285C52] leading-none">Settings</h1>
+            <p class="text-xs text-[#71818A] mt-1 font-medium">Preferences and application controls</p>
+          </div>
+        </div>
+
+        <!-- Profile Section -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9] shadow-sm flex items-center space-x-3.5">
+          <div class="w-12 h-12 rounded-full bg-[#285C52] text-white flex items-center justify-center font-bold text-sm">
+            AM
+          </div>
+          <div class="flex-1">
+            <p class="text-xs font-bold text-[#24343A]">Alex Morgan</p>
+            <p class="text-[11px] text-[#71818A]">alex.morgan@greenchoice.demo</p>
+            <p class="text-[10px] font-semibold text-[#285C52] mt-0.5">🌱 Eco Pioneer Member</p>
+          </div>
+          <button onclick="alert('Profile management enabled in demo mode.')" class="px-2.5 py-1 rounded-lg bg-[#DFE9EF] text-[#285C52] text-[10px] font-bold">
+            Edit
+          </button>
+        </div>
+
+        <!-- Shopping Preferences -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9] space-y-2.5">
+          <p class="text-xs font-bold text-[#24343A]">Shopping Preferences</p>
+          <div>
+            <p class="text-[10px] text-[#71818A]">Preferred Categories</p>
+            <p class="text-xs font-semibold text-[#24343A]">Personal Care, Household, Pantry</p>
+          </div>
+          <div>
+            <p class="text-[10px] text-[#71818A]">Sustainability Priorities</p>
+            <p class="text-xs font-semibold text-[#24343A]">Plastic-Free, Zero-Waste, Low-CO₂</p>
+          </div>
+          <div>
+            <p class="text-[10px] text-[#71818A]">Preferred Materials</p>
+            <p class="text-xs font-semibold text-[#24343A]">Bamboo, Recycled Glass, Kraft Paper</p>
+          </div>
+        </div>
+
+        <!-- Notifications with Working Toggles -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9] space-y-3">
+          <p class="text-xs font-bold text-[#24343A]">Notifications & Alerts</p>
+          <div class="flex justify-between items-center">
+            <div>
+              <p class="text-xs font-semibold text-[#24343A]">Sustainable Product Swaps</p>
+              <p class="text-[10px] text-[#71818A]">Notify when greener swaps are found</p>
+            </div>
+            <input type="checkbox" checked class="w-4 h-4 accent-[#285C52]" />
+          </div>
+          <div class="flex justify-between items-center">
+            <div>
+              <p class="text-xs font-semibold text-[#24343A]">Weekly Eco Shopping Tips</p>
+              <p class="text-[10px] text-[#71818A]">Curated advice on reducing waste</p>
+            </div>
+            <input type="checkbox" checked class="w-4 h-4 accent-[#285C52]" />
+          </div>
+          <div class="flex justify-between items-center">
+            <div>
+              <p class="text-xs font-semibold text-[#24343A]">Monthly Impact Summaries</p>
+              <p class="text-[10px] text-[#71818A]">Receive monthly footprint report</p>
+            </div>
+            <input type="checkbox" class="w-4 h-4 accent-[#285C52]" />
+          </div>
+        </div>
+
+        <!-- Floating Assistant Section -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9] space-y-3">
+          <p class="text-xs font-bold text-[#24343A]">Floating Assistant</p>
+          
+          <!-- Enable/Disable Switch -->
+          <div class="flex justify-between items-center">
+            <div>
+              <p class="text-xs font-semibold text-[#24343A]">Enable Floating Assistant</p>
+              <p id="settings-assistant-subtext" class="text-[10px] text-[#71818A]">Tap to launch the floating button</p>
+            </div>
+            <input 
+              id="settings-assistant-toggle"
+              type="checkbox" 
+              onchange="toggleAssistantFromSettings(this.checked)" 
+              class="w-4 h-4 accent-[#285C52]" 
+            />
+          </div>
+
+          <!-- Overlay Permission Row -->
+          <div onclick="grantOverlayPermission()" class="flex justify-between items-center py-1 cursor-pointer">
+            <div class="flex items-center space-x-2">
+              <div id="settings-perm-dot" class="w-2 h-2 rounded-full" style="background:#FFB74D;"></div>
+              <div>
+                <p class="text-xs font-semibold text-[#24343A]">Draw Over Other Apps</p>
+                <p id="settings-perm-subtext" class="text-[10px] text-[#E65100]">Permission required — tap to grant</p>
+              </div>
+            </div>
+            <span class="text-xs text-[#71818A]">›</span>
+          </div>
+
+          <!-- Supported Apps -->
+          <div class="text-[11px] pt-1 border-t border-[#DCE5E9]">
+            <p class="font-semibold text-[#24343A]">Supported Shopping Apps</p>
+            <p class="text-[#71818A] mt-0.5">Amazon • Flipkart • Myntra</p>
+            <p class="text-[10px] text-[#E65100] mt-0.5">⚠️ Requires testing on your physical Android device.</p>
+          </div>
+
+          <!-- Privacy Note -->
+          <div class="p-2.5 rounded-xl bg-[#EAF0F4] text-[10px] text-[#71818A] leading-relaxed">
+            🔒 GreenChoice never captures your screen automatically. Screen analysis only happens when you explicitly tap the Analyse button.
+          </div>
+        </div>
+
+        <!-- Privacy & About -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9] space-y-2">
+          <p class="text-xs font-bold text-[#24343A]">Privacy & App Info</p>
+          <div onclick="alert('GreenChoice Privacy Commitment: We perform environmental analysis with minimal telemetry. Your purchase data is never sold to third parties.')" class="flex justify-between items-center py-1 cursor-pointer">
+            <span class="text-xs text-[#24343A] font-medium">🔒 Privacy Policy</span>
+            <span class="text-xs text-[#71818A]">›</span>
+          </div>
+          <div onclick="alert('GreenChoice v1.0.0 (Production Build)\nBuilt with Kotlin & Jetpack Compose.\nAI-powered sustainability shopping assistant.')" class="flex justify-between items-center py-1 cursor-pointer">
+            <span class="text-xs text-[#24343A] font-medium">🌱 About GreenChoice</span>
+            <span class="text-xs text-[#71818A]">›</span>
+          </div>
+          <div class="flex justify-between items-center pt-1 border-t border-[#DCE5E9] text-[11px]">
+            <span class="text-[#71818A]">App Version</span>
+            <span class="font-semibold text-[#285C52]">v1.0.0 (Multi-Screen)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================================== -->
+      <!-- SCREEN 5: PRODUCT DETAILS (Secondary Screen) -->
+      <!-- ============================================== -->
+      <div id="screen-product" class="screen-view space-y-4">
+        <!-- Back Navigation Header -->
+        <div class="pt-1 flex items-center justify-between">
+          <button onclick="closeProductDetails()" class="w-9 h-9 rounded-full bg-white border border-[#DCE5E9] flex items-center justify-center text-sm font-bold text-[#285C52] hover:bg-[#E2EFE8]">
+            ←
+          </button>
+          <p class="text-xs font-bold text-[#24343A]">Product Details</p>
+          <div class="w-9 h-9 rounded-full bg-white border border-[#DCE5E9] flex items-center justify-center text-sm">
+            🌿
+          </div>
+        </div>
+
+        <!-- Product Hero Card -->
+        <div class="bg-white p-5 rounded-[22px] border border-[#DCE5E9] shadow-sm text-center">
+          <div class="w-20 h-20 mx-auto rounded-2xl bg-[#EAF0F4] border border-[#DCE5E9] flex items-center justify-center text-4xl mb-3">
+            <span id="detail-emoji">🎋</span>
+          </div>
+          <h2 id="detail-name" class="text-base font-bold text-[#24343A]">Bamboo Biodegradable Toothbrush</h2>
+          <p id="detail-category" class="text-xs font-semibold text-[#71818A] mt-1">Personal Care • $4.50</p>
+          
+          <div class="mt-4 p-3 rounded-xl bg-[#E2EFE8] flex justify-between items-center">
+            <div class="text-left">
+              <p class="text-[10px] font-bold text-[#285C52] uppercase">Sustainability Score</p>
+              <p id="detail-score" class="text-base font-extrabold text-[#285C52]">94 / 100</p>
+            </div>
+            <span id="detail-grade" class="px-3 py-1 rounded-lg bg-[#B9D6C8] text-[#18453B] text-xs font-bold">Grade A</span>
+          </div>
+        </div>
+
+        <!-- Environmental Benefit -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9]">
+          <p class="text-xs font-bold text-[#24343A] mb-1.5">Environmental Benefit</p>
+          <div class="flex items-center space-x-1.5 text-xs font-bold text-[#285C52]">
+            <span>🌿</span>
+            <span id="detail-benefit">92% less plastic footprint</span>
+          </div>
+          <p id="detail-co2" class="text-[11px] text-[#71818A] mt-1">Estimated footprint: 0.24 kg CO₂ per brush</p>
+        </div>
+
+        <!-- Description -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9]">
+          <p class="text-xs font-bold text-[#24343A] mb-1.5">About This Product</p>
+          <p id="detail-desc" class="text-xs text-[#24343A] leading-relaxed">
+            Crafted from sustainably cultivated MOSO bamboo, naturally antimicrobial and fully compostable.
+          </p>
+        </div>
+
+        <!-- Materials Breakdown -->
+        <div class="bg-white p-4 rounded-2xl border border-[#DCE5E9]">
+          <p class="text-xs font-bold text-[#24343A] mb-2">Materials & Packaging</p>
+          <ul id="detail-materials" class="text-xs text-[#24343A] space-y-1.5">
+            <li class="flex items-center space-x-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#285C52]"></span>
+              <span>100% Organic MOSO Bamboo</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Why Better -->
+        <div class="bg-[#DFE9EF] p-4 rounded-2xl border border-[#DCE5E9]">
+          <p class="text-xs font-bold text-[#285C52] mb-1">Why This is a Better Alternative</p>
+          <p id="detail-why" class="text-xs text-[#24343A] leading-relaxed">
+            Standard plastic brushes take 500+ years to degrade. Bamboo decomposes in 6 months.
+          </p>
+        </div>
+
+        <!-- Actions -->
+        <div class="space-y-2 pt-1">
+          <button id="detail-add-btn" onclick="toggleAddList()" class="w-full py-3 rounded-2xl bg-[#285C52] hover:bg-[#1E463E] text-white text-xs font-bold shadow-sm transition">
+            Add to Sustainable Shopping List
+          </button>
+          <button onclick="alert('Eco Comparison:\n✅ Certified Plastic-Free\n✅ Biodegradable handle\n✅ 4x lower carbon footprint than petroleum plastics.')" class="w-full py-2.5 rounded-2xl bg-white border border-[#285C52] text-[#285C52] text-xs font-semibold hover:bg-[#E2EFE8] transition">
+            Compare with Traditional Alternative
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ============================================== -->
+    <!-- PERSISTENT BOTTOM NAVIGATION (EXACT 4 TABS) -->
+    <!-- ============================================== -->
+    <div id="bottom-bar" class="h-16 bg-white border-t border-[#DCE5E9] flex justify-around items-center px-4 select-none">
+      
+      <!-- Tab 1: Home -->
+      <button onclick="switchTab(0)" class="nav-tab flex flex-col items-center justify-center py-1.5 px-3.5 rounded-xl bg-[#E2EFE8] text-[#285C52] transition">
+        <span class="text-base leading-none">🏠</span>
+        <span class="text-[10px] font-bold mt-1 text-[#285C52]">Home</span>
+      </button>
+
+      <!-- Tab 2: Ask -->
+      <button onclick="switchTab(1)" class="nav-tab flex flex-col items-center justify-center py-1.5 px-3.5 rounded-xl text-[#8AA6B8] hover:text-[#24343A] transition">
+        <span class="text-base leading-none">✨</span>
+        <span class="text-[10px] font-medium mt-1">Ask</span>
+      </button>
+
+      <!-- Tab 3: Impact -->
+      <button onclick="switchTab(2)" class="nav-tab flex flex-col items-center justify-center py-1.5 px-3.5 rounded-xl text-[#8AA6B8] hover:text-[#24343A] transition">
+        <span class="text-base leading-none">📊</span>
+        <span class="text-[10px] font-medium mt-1">Impact</span>
+      </button>
+
+      <!-- Tab 4: Settings -->
+      <button onclick="switchTab(3)" class="nav-tab flex flex-col items-center justify-center py-1.5 px-3.5 rounded-xl text-[#8AA6B8] hover:text-[#24343A] transition">
+        <span class="text-base leading-none">⚙️</span>
+        <span class="text-[10px] font-medium mt-1">Settings</span>
+      </button>
+    </div>
+
+  </div>
+
+  <script>
+    // Product Database for Details view
+    const productsDb = {
+      '1': {
+        name: 'Bamboo Biodegradable Toothbrush',
+        emoji: '🎋',
+        category: 'Personal Care • $4.50',
+        score: '94 / 100',
+        grade: 'Grade A',
+        benefit: '92% less plastic footprint',
+        co2: 'Estimated footprint: 0.24 kg CO₂ per brush',
+        desc: 'Crafted from sustainably cultivated MOSO bamboo, naturally antimicrobial and fully compostable. Paired with castor-bean bio-based bristles for effective dental cleaning without petroleum plastic.',
+        materials: ['100% Organic MOSO Bamboo', 'Castor Bean Bio-Nylon Bristles', 'Kraft Paper Compostable Box'],
+        why: 'Standard plastic toothbrushes take 500+ years to degrade in landfills. Bamboo handles decompose in household compost within 6 months while sequestering atmospheric carbon during growth.'
+      },
+      '2': {
+        name: 'Eco Laundry Detergent Sheets',
+        emoji: '📦',
+        category: 'Household • $14.99 (60 loads)',
+        score: '98 / 100',
+        grade: 'Grade A+',
+        benefit: '80% less shipping carbon',
+        co2: 'Estimated footprint: 1.8 kg CO₂ per box',
+        desc: 'Ultra-concentrated, plant-based laundry detergent pressed into dissolvable sheets. Zero bulky plastic jugs, zero water weight shipping, and 100% biodegradable formula.',
+        materials: ['Plant-derived Surfactants', 'Coconut Oil Extract', 'Enzyme Complex', 'Recycled Cardboard Packaging'],
+        why: 'Traditional liquid detergents are up to 85% water, generating massive transportation emissions and leaving unrecyclable HDPE plastic jugs. These sheets eliminate heavy water shipping and plastic entirely.'
+      },
+      '3': {
+        name: 'Organic Solid Shampoo Bar',
+        emoji: '🧼',
+        category: 'Personal Care • $9.95',
+        score: '92 / 100',
+        grade: 'Grade A',
+        benefit: '75% less plastic & water waste',
+        co2: 'Estimated footprint: 0.65 kg CO₂ per bar',
+        desc: 'Rich, waterless solid shampoo bar enriched with cold-pressed argan oil and organic shea butter. Delivers 80+ washes, equivalent to three 250ml liquid shampoo bottles.',
+        materials: ['Organic Argan Oil', 'Raw Shea Butter', 'Hydrolyzed Oats', 'Biodegradable Vegetable Wax Wrapper'],
+        why: 'Replaces 3 single-use plastic shampoo bottles per bar. Manufactured using 95% less water with zero microplastics or synthetic silicones.'
+      }
+    };
+
+    let previousTab = 0;
+    let isAdded = false;
+
+    function updateClock() {
+      const now = new Date();
+      const hrs = String(now.getHours()).padStart(2, '0');
+      const mins = String(now.getMinutes()).padStart(2, '0');
+      document.getElementById('clock').innerText = `${hrs}:${mins}`;
+    }
+    updateClock();
+    setInterval(updateClock, 30000);
+
+    function switchTab(index) {
+      previousTab = index;
+      const screens = ['screen-home', 'screen-ask', 'screen-impact', 'screen-settings', 'screen-product'];
+      screens.forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('active');
+      });
+
+      const targetId = screens[index];
+      const targetEl = document.getElementById(targetId);
+      if (targetEl) targetEl.classList.add('active');
+
+      document.getElementById('bottom-bar').style.display = 'flex';
+
+      const tabs = document.querySelectorAll('.nav-tab');
+      tabs.forEach((tab, i) => {
+        const label = tab.querySelector('span:last-child');
+        if (i === index) {
+          tab.className = 'nav-tab flex flex-col items-center justify-center py-1.5 px-3.5 rounded-xl bg-[#E2EFE8] text-[#285C52] transition';
+          label.className = 'text-[10px] font-bold mt-1 text-[#285C52]';
+        } else {
+          tab.className = 'nav-tab flex flex-col items-center justify-center py-1.5 px-3.5 rounded-xl text-[#8AA6B8] hover:text-[#24343A] transition';
+          label.className = 'text-[10px] font-medium mt-1';
+        }
+      });
+
+      document.getElementById('content-container').scrollTop = 0;
+    }
+
+    function openProductDetails(id) {
+      const item = productsDb[id] || productsDb['1'];
+      document.getElementById('detail-name').innerText = item.name;
+      document.getElementById('detail-emoji').innerText = item.emoji;
+      document.getElementById('detail-category').innerText = item.category;
+      document.getElementById('detail-score').innerText = item.score;
+      document.getElementById('detail-grade').innerText = item.grade;
+      document.getElementById('detail-benefit').innerText = item.benefit;
+      document.getElementById('detail-co2').innerText = item.co2;
+      document.getElementById('detail-desc').innerText = item.desc;
+      document.getElementById('detail-why').innerText = item.why;
+
+      const materialsList = document.getElementById('detail-materials');
+      materialsList.innerHTML = '';
+      item.materials.forEach(mat => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center space-x-2';
+        li.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#285C52]"></span><span>${mat}</span>`;
+        materialsList.appendChild(li);
+      });
+
+      isAdded = false;
+      document.getElementById('detail-add-btn').innerText = 'Add to Sustainable Shopping List';
+      document.getElementById('detail-add-btn').className = 'w-full py-3 rounded-2xl bg-[#285C52] hover:bg-[#1E463E] text-white text-xs font-bold shadow-sm transition';
+
+      // Hide other screens and show product
+      document.querySelectorAll('.screen-view').forEach(el => el.classList.remove('active'));
+      document.getElementById('screen-product').classList.add('active');
+      document.getElementById('bottom-bar').style.display = 'none';
+      document.getElementById('content-container').scrollTop = 0;
+    }
+
+    function closeProductDetails() {
+      switchTab(previousTab);
+    }
+
+    function toggleAddList() {
+      isAdded = !isAdded;
+      const btn = document.getElementById('detail-add-btn');
+      if (isAdded) {
+        btn.innerText = '✓ Added to Shopping List';
+        btn.className = 'w-full py-3 rounded-2xl bg-[#1E463E] text-white text-xs font-bold shadow-sm transition';
+      } else {
+        btn.innerText = 'Add to Sustainable Shopping List';
+        btn.className = 'w-full py-3 rounded-2xl bg-[#285C52] hover:bg-[#1E463E] text-white text-xs font-bold shadow-sm transition';
+      }
+    }
+
+    function filterHomeSwaps() {
+      const q = document.getElementById('home-search').value.toLowerCase();
+      const items = document.querySelectorAll('.home-swap-item');
+      let count = 0;
+      items.forEach(el => {
+        const text = el.innerText.toLowerCase();
+        const match = text.includes(q);
+        el.style.display = match ? 'flex' : 'none';
+        if (match) count++;
+      });
+      document.getElementById('home-swap-count').innerText = `${count} recommendations`;
+    }
+
+    function askPreset(q) {
+      document.getElementById('chat-input').value = q;
+      sendChatMessage();
+    }
+
+    function sendChatMessage() {
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const history = document.getElementById('chat-messages');
+
+      // Add user message
+      const userBubble = document.createElement('div');
+      userBubble.className = 'flex justify-end';
+      userBubble.innerHTML = `
+        <div class="bg-[#285C52] text-white p-3 rounded-2xl rounded-tr-sm text-xs max-w-[85%] leading-relaxed shadow-sm">
+          ${text}
+        </div>
+      `;
+      history.appendChild(userBubble);
+      input.value = '';
+      history.scrollTop = history.scrollHeight;
+
+      // Show typing indicator
+      const typing = document.getElementById('chat-typing');
+      typing.classList.remove('hidden');
+
+      setTimeout(() => {
+        typing.classList.add('hidden');
+        let answer = "An eco-score takes into account lifecycle carbon footprint, water use, raw material sustainability, and end-of-life biodegradability.";
+        const lower = text.toLowerCase();
+        if (lower.includes("plastic") || lower.includes("reduce")) {
+          answer = "Top tips for reducing plastic: 1) Swap to solid shampoo and body bars, 2) Use ultra-concentrated dissolvable detergent sheets, 3) Switch to compostable bamboo toothbrushes, and 4) Carry reusable organic cotton mesh bags.";
+        } else if (lower.includes("alternative") || lower.includes("swap")) {
+          answer = "For laundry, switching from bulky liquid jugs to dissolvable eco-sheets cuts shipping emissions by 80%. For personal care, solid bars eliminate up to 3 plastic bottles per unit!";
+        } else if (lower.includes("material")) {
+          answer = "Fast-growing renewable materials like MOSO bamboo, unbleached kraft paper, and post-consumer recycled glass offer the lowest ecological impact. Avoid mixed multi-layer plastic packaging.";
+        }
+
+        const aiBubble = document.createElement('div');
+        aiBubble.className = 'flex items-start space-x-2';
+        aiBubble.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-[#285C52] flex items-center justify-center text-xs shrink-0">🌿</div>
+          <div class="bg-white p-3 rounded-2xl rounded-tl-sm border border-[#DCE5E9] text-xs text-[#24343A] max-w-[85%] leading-relaxed shadow-sm">
+            ${answer}
+          </div>
+        `;
+        history.appendChild(aiBubble);
+        history.scrollTop = history.scrollHeight;
+      }, 900);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // FLOATING ASSISTANT SIMULATION STATE & HANDLERS
+    // ═════════════════════════════════════════════════════════════════════════
+    let hasOverlay = false;
+    let isAssistantRunning = false;
+    let isPanelOpen = false;
+
+    function updateAssistantUI() {
+      // Home card UI
+      const permDot = document.getElementById('perm-dot');
+      const permLabel = document.getElementById('perm-label');
+      const activeRow = document.getElementById('active-status-row');
+      const btnGrant = document.getElementById('btn-grant');
+      const btnEnable = document.getElementById('btn-enable');
+      const btnActive = document.getElementById('btn-active');
+
+      if (hasOverlay) {
+        if (permDot) permDot.style.background = '#B9D6C8';
+        if (permLabel) {
+          permLabel.style.color = '#B9D6C8';
+          permLabel.innerText = 'Overlay permission granted';
+        }
+        if (btnGrant) btnGrant.classList.add('hidden');
+
+        if (isAssistantRunning) {
+          if (activeRow) activeRow.classList.remove('hidden');
+          if (btnEnable) btnEnable.classList.add('hidden');
+          if (btnActive) btnActive.classList.remove('hidden');
+        } else {
+          if (activeRow) activeRow.classList.add('hidden');
+          if (btnEnable) btnEnable.classList.remove('hidden');
+          if (btnActive) btnActive.classList.add('hidden');
+        }
+      } else {
+        if (permDot) permDot.style.background = '#FFB74D';
+        if (permLabel) {
+          permLabel.style.color = '#FFB74D';
+          permLabel.innerText = 'Overlay permission required';
+        }
+        if (activeRow) activeRow.classList.add('hidden');
+        if (btnGrant) btnGrant.classList.remove('hidden');
+        if (btnEnable) btnEnable.classList.add('hidden');
+        if (btnActive) btnActive.classList.add('hidden');
+      }
+
+      // Settings screen UI
+      const settingsToggle = document.getElementById('settings-assistant-toggle');
+      const settingsSubtext = document.getElementById('settings-assistant-subtext');
+      const settingsPermDot = document.getElementById('settings-perm-dot');
+      const settingsPermSubtext = document.getElementById('settings-perm-subtext');
+
+      if (settingsToggle) {
+        settingsToggle.checked = isAssistantRunning;
+      }
+      if (settingsSubtext) {
+        settingsSubtext.innerText = isAssistantRunning ? 'Assistant is active' : 'Tap to launch the floating button';
+        settingsSubtext.style.color = isAssistantRunning ? '#285C52' : '#71818A';
+      }
+      if (settingsPermDot) {
+        settingsPermDot.style.background = hasOverlay ? '#B9D6C8' : '#FFB74D';
+      }
+      if (settingsPermSubtext) {
+        settingsPermSubtext.innerText = hasOverlay 
+          ? 'Permission granted — assistant can overlay apps' 
+          : 'Permission required — tap to grant';
+        settingsPermSubtext.style.color = hasOverlay ? '#285C52' : '#E65100';
+      }
+
+      // Floating button visibility
+      const floatingBtn = document.getElementById('floating-btn');
+      if (floatingBtn) {
+        if (isAssistantRunning) {
+          floatingBtn.style.display = 'flex';
+          floatingBtn.classList.remove('hidden');
+        } else {
+          floatingBtn.style.display = 'none';
+          floatingBtn.classList.add('hidden');
+          closeFloatingPanel();
+        }
+      }
+    }
+
+    function grantOverlayPermission() {
+      if (confirm('GreenChoice requires "Draw over other apps" permission to display floating insights while you shop on Amazon, Flipkart, or Myntra.\n\nGrant simulated permission?')) {
+        hasOverlay = true;
+        updateAssistantUI();
+      }
+    }
+
+    function enableAssistant() {
+      if (!hasOverlay) {
+        grantOverlayPermission();
+        return;
+      }
+      isAssistantRunning = true;
+      updateAssistantUI();
+    }
+
+    function disableAssistant() {
+      isAssistantRunning = false;
+      updateAssistantUI();
+    }
+
+    function toggleAssistantFromSettings(enabled) {
+      if (enabled) {
+        if (!hasOverlay) {
+          alert('Permission Required: You need to grant "Draw over other apps" before enabling the floating assistant.');
+          grantOverlayPermission();
+          if (!hasOverlay) {
+            updateAssistantUI();
+            return;
+          }
+        }
+        isAssistantRunning = true;
+      } else {
+        isAssistantRunning = false;
+      }
+      updateAssistantUI();
+    }
+
+    function toggleFloatingPanel() {
+      const panel = document.getElementById('floating-panel');
+      if (!panel) return;
+      isPanelOpen = !isPanelOpen;
+      panel.style.display = isPanelOpen ? 'block' : 'none';
+      if (isPanelOpen) {
+        panel.classList.remove('hidden');
+      } else {
+        panel.classList.add('hidden');
+      }
+    }
+
+    function closeFloatingPanel() {
+      const panel = document.getElementById('floating-panel');
+      if (!panel) return;
+      isPanelOpen = false;
+      panel.style.display = 'none';
+      panel.classList.add('hidden');
+    }
+
+    function showPanelAction(action) {
+      closeFloatingPanel();
+      if (action === 'analyse') {
+        alert('🔍 Analyse Product:\n\nIn the physical app, tapping this invokes ScreenCaptureManager (MediaProjection) with explicit user consent to capture a single frame of the current shopping screen and check product sustainability.');
+      } else if (action === 'sustainable') {
+        alert('🌿 Sustainability Check:\n\nEvaluates the current product\'s packaging, material biodegradability, and carbon footprint against GreenChoice verified benchmarks.');
+      } else if (action === 'alternatives') {
+        alert('♻️ Greener Alternatives:\n\nQueries GreenChoice AI recommendation engine to find verified plastic-free and low-CO₂ substitutes for this product.');
+      }
+    }
+  </script>
+
+  <!-- ═══ FLOATING ASSISTANT BUTTON ═══════════════════════════════════════ -->
+  <!-- Visible only when assistant is active (shown/hidden by JS)           -->
+  <div
+    id="floating-btn"
+    class="hidden"
+    style="
+      position: fixed;
+      bottom: 100px;
+      right: 20px;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: #285C52;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(40,92,82,0.45);
+      z-index: 9999;
+      user-select: none;
+      transition: transform 0.15s;
+    "
+    onclick="toggleFloatingPanel()"
+    onmouseover="this.style.transform='scale(1.1)'"
+    onmouseout="this.style.transform='scale(1)'"
+  >
+    🌿
+  </div>
+
+  <!-- ═══ FLOATING QUICK-ACTION PANEL ═════════════════════════════════════ -->
+  <div
+    id="floating-panel"
+    class="hidden"
+    style="
+      position: fixed;
+      bottom: 165px;
+      right: 16px;
+      width: 272px;
+      background: white;
+      border-radius: 18px;
+      border: 1px solid #DCE5E9;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.14);
+      padding: 16px;
+      z-index: 10000;
+      display: none;
+    "
+  >
+    <!-- Panel header -->
+    <div style="display:flex; align-items:center; margin-bottom:10px;">
+      <span style="font-size:18px; margin-right:6px;">🌿</span>
+      <span style="flex:1; font-size:13px; font-weight:700; color:#285C52;">GreenChoice Assistant</span>
+      <span
+        onclick="toggleFloatingPanel()"
+        style="font-size:14px; color:#71818A; cursor:pointer; padding-left:8px;"
+      >✕</span>
+    </div>
+
+    <!-- Divider -->
+    <div style="height:1px; background:#DCE5E9; margin-bottom:10px;"></div>
+
+    <!-- Disclaimer -->
+    <p style="font-size:10px; color:#71818A; margin-bottom:8px;">
+      ⚠️ Browser simulation only. Actual overlay requires Android permissions.
+    </p>
+
+    <!-- Action buttons -->
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <div
+        onclick="showPanelAction('analyse')"
+        style="background:#EAF0F4; border-radius:12px; padding:12px; font-size:13px; color:#24343A; cursor:pointer; transition:background 0.15s;"
+        onmouseover="this.style.background='#D5E4ED'"
+        onmouseout="this.style.background='#EAF0F4'"
+      >🔍 &nbsp;Analyse this product</div>
+      <div
+        onclick="showPanelAction('sustainable')"
+        style="background:#EAF0F4; border-radius:12px; padding:12px; font-size:13px; color:#24343A; cursor:pointer; transition:background 0.15s;"
+        onmouseover="this.style.background='#D5E4ED'"
+        onmouseout="this.style.background='#EAF0F4'"
+      >🌿 &nbsp;How sustainable is this?</div>
+      <div
+        onclick="showPanelAction('alternatives')"
+        style="background:#EAF0F4; border-radius:12px; padding:12px; font-size:13px; color:#24343A; cursor:pointer; transition:background 0.15s;"
+        onmouseover="this.style.background='#D5E4ED'"
+        onmouseout="this.style.background='#EAF0F4'"
+      >♻️ &nbsp;Find greener alternatives</div>
+    </div>
+
+    <!-- Footer note -->
+    <p style="font-size:10px; color:#71818A; margin-top:10px;">
+      AI analysis requires screen capture (not yet active in this phase)
+    </p>
+  </div>
+
+</body>
+</html>
