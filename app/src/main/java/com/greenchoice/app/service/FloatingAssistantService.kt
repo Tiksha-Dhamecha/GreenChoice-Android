@@ -22,6 +22,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import com.greenchoice.app.network.BackendClient
+import com.greenchoice.app.capture.CaptureConsentActivity
+import com.greenchoice.app.network.NoProductException
 
 /**
  * Foreground service that displays a draggable floating GreenChoice leaf button
@@ -35,11 +38,25 @@ class FloatingAssistantService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.greenchoice.app.STOP_FLOATING_ASSISTANT"
+                const val ACTION_HIDE_FOR_CAPTURE = "com.greenchoice.app.HIDE_FOR_CAPTURE"
+        const val ACTION_CAPTURE_TEXT = "com.greenchoice.app.CAPTURE_TEXT"
+        const val ACTION_CAPTURE_FAILED = "com.greenchoice.app.CAPTURE_FAILED"
+        const val EXTRA_TEXT = "screen_text"
+        const val EXTRA_ERROR = "error"
+
+        fun reportCaptureFailed(context: Context, message: String) {
+            context.startService(
+                Intent(context, FloatingAssistantService::class.java)
+                    .setAction(ACTION_CAPTURE_FAILED)
+                    .putExtra(EXTRA_ERROR, message)
+            )
+        }
         val SHOPPING_PACKAGES = setOf(
             "in.amazon.mShop.android.shopping",
             "com.flipkart.android",
             "com.myntra.android",
-            "com.meesho.supply"
+            "com.meesho.supply",
+            "com.android.chrome" //test only 
         )
 
         fun hasUsageAccess(context: Context): Boolean {
@@ -73,6 +90,12 @@ class FloatingAssistantService : Service() {
     private lateinit var windowManager: WindowManager
     private var floatingView: View? = null
     private var panelView: View? = null
+    private var resultText: TextView? = null
+    private var captureBusy = false
+    private var panelMessage: String? = null
+    private val captureTimeout = Runnable {
+        if (captureBusy) endCapture("Timed out waiting for screen capture")
+    }
     private var isPanelVisible = false
     private val handler = Handler(Looper.getMainLooper())
     private var lastForegroundPackage: String? = null
@@ -115,10 +138,25 @@ class FloatingAssistantService : Service() {
         ServiceStateManager.setRunning(this, true)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+    // override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    //     if (intent?.action == ACTION_STOP) {
+    //         stopSelf()
+    //         return START_NOT_STICKY
+    //     }
+    //     return START_STICKY
+    // }
+        override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_HIDE_FOR_CAPTURE -> {
+                removePanel()
+                removeFloatingButton()
+            }
+            ACTION_CAPTURE_TEXT -> analyseCapturedText(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
+            ACTION_CAPTURE_FAILED -> endCapture(intent?.getStringExtra(EXTRA_ERROR) ?: "Capture failed")
         }
         return START_STICKY
     }
@@ -139,6 +177,7 @@ class FloatingAssistantService : Service() {
     // ─────────────────────────────────────────────────────────────────
     private fun updateButtonVisibility() {
         // Without Usage access we can't tell which app is open, so keep the old behaviour
+        if (captureBusy) return
         val shouldShow = if (hasUsageAccess(this)) {
             val pkg = readForegroundPackage()
             pkg != null && pkg in SHOPPING_PACKAGES
@@ -349,13 +388,13 @@ class FloatingAssistantService : Service() {
         inner.addView(divider)
 
         // Disclaimer
-        val disclaimer = TextView(ctx).apply {
-            text = "⚠\uFE0F Requires testing on physical device"
-            textSize = 10f
-            setTextColor(secondaryText)
-            setPadding(0, 0, 0, dpToPx(8))
-        }
-        inner.addView(disclaimer)
+        // val disclaimer = TextView(ctx).apply {
+        //     text = "⚠\uFE0F Requires testing on physical device"
+        //     textSize = 10f
+        //     setTextColor(secondaryText)
+        //     setPadding(0, 0, 0, dpToPx(8))
+        // }
+        // inner.addView(disclaimer)
 
         // Action buttons
         listOf(
@@ -375,7 +414,7 @@ class FloatingAssistantService : Service() {
                 }
                 background = btnBg
                 setOnClickListener {
-                    // AI backend not yet integrated — UI placeholder only
+                    if (label.contains("Analyse")) beginCapture()
                 }
             }
             val lp = android.widget.LinearLayout.LayoutParams(
@@ -385,15 +424,25 @@ class FloatingAssistantService : Service() {
             btn.layoutParams = lp
             inner.addView(btn)
         }
-
-        // Note at bottom
-        val note = TextView(ctx).apply {
-            text = "AI analysis requires screen capture (not yet active)"
-            textSize = 10f
-            setTextColor(secondaryText)
-            setPadding(0, dpToPx(4), 0, 0)
+        // Result area, filled in from the backend response
+        val result = TextView(ctx).apply {
+            textSize = 12f
+            setTextColor(darkText)
+            setPadding(0, dpToPx(4), 0, dpToPx(4))
+            text = panelMessage ?: ""
+            visibility = if (panelMessage != null) View.VISIBLE else View.GONE
         }
-        inner.addView(note)
+        resultText = result
+        inner.addView(result)
+
+        // // Note at bottom
+        // val note = TextView(ctx).apply {
+        //     text = "AI analysis requires screen capture (not yet active)"
+        //     textSize = 10f
+        //     setTextColor(secondaryText)
+        //     setPadding(0, dpToPx(4), 0, 0)
+        // }
+        // inner.addView(note)
 
         container.addView(
             inner,
@@ -404,6 +453,84 @@ class FloatingAssistantService : Service() {
         )
         return container
     }
+    private fun runTestAnalysis() {
+    val out = resultText ?: return
+    out.visibility = View.VISIBLE
+    out.text = "Analysing…"
+    Thread {
+        val result = BackendClient.analyze(
+            title = "Go24 pexpo Stainless Steel Water Bottle Fererro Knight Black 1000ml",
+            description = "Leakproof lid, BPA Free, Hot & Cold, food-grade stainless steel."
+        )
+        handler.post {
+            if (panelView == null) return@post   // panel was closed while waiting
+            out.text = result.fold(
+                onSuccess = { r -> "Grade ${r.grade} · ${r.score}/10\n${r.explanation}" },
+                onFailure = { e -> "Couldn't reach backend: ${e.message}" }
+            )
+        }
+    }.start()
+}
+    // ── Screen-capture flow ───────────────────────────────────────
+
+    private fun beginCapture() {
+        if (captureBusy) return
+        captureBusy = true
+        setPanelMessage("Waiting for screen-capture permission…")
+        handler.removeCallbacks(captureTimeout)
+        handler.postDelayed(captureTimeout, 45_000)
+        startActivity(
+            Intent(this, CaptureConsentActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    private fun setPanelMessage(message: String?) {
+        panelMessage = message
+        resultText?.let {
+            it.text = message ?: ""
+            it.visibility = if (message != null) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** Ends the capture flow, brings the button back and shows `message` in the panel. */
+    private fun endCapture(message: String) {
+        handler.removeCallbacks(captureTimeout)
+        captureBusy = false
+        panelMessage = message
+        if (floatingView == null) addFloatingButton()
+        removePanel()
+        showPanel()
+    }
+
+    private fun analyseCapturedText(text: String) {
+        handler.removeCallbacks(captureTimeout)
+        captureBusy = false
+        panelMessage = "Read ${text.length} characters, analysing…"
+        if (floatingView == null) addFloatingButton()
+        removePanel()
+        showPanel()
+        Thread {
+            val result = BackendClient.analyzeText(text)
+            handler.post {
+                if (panelView == null) return@post
+                setPanelMessage(
+                    result.fold(
+                        onSuccess = { r ->
+                            "${r.detectedTitle}\nGrade ${r.grade} · ${r.score}/10\n${r.explanation}"
+                        },
+                        onFailure = { e ->
+                            if (e is NoProductException) {
+                                "No single product found on this screen. Open a product page and try again."
+                            } else {
+                                "Couldn't reach backend: ${e.message}"
+                            }
+                        }
+                    )
+                )
+            }
+        }.start()
+    }
 
     private fun removePanel() {
         panelView?.let {
@@ -411,6 +538,7 @@ class FloatingAssistantService : Service() {
             panelView = null
         }
         isPanelVisible = false
+        resultText = null
     }
 
     // ─────────────────────────────────────────────────────────────────

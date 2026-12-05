@@ -1,33 +1,114 @@
-# Gradle files
-.gradle/
-build/
+# ============================================================
+# GreenChoice Android – .gitignore
+# ============================================================
 
-# Local configuration file (sdk path, etc)
+# ───────────────────────────────────────────
+# Gradle build outputs & caches
+# ───────────────────────────────────────────
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# ───────────────────────────────────────────
+# Local machine configuration
+# ───────────────────────────────────────────
 local.properties
 
-# Log/OS Files
-*.log
-
-# Android Studio generated files and folders
-captures/
-.externalNativeBuild/
-.cxx/
-*.apk
-output.json
-
-# IntelliJ
-*.iml
+# ───────────────────────────────────────────
+# Android Studio / IntelliJ IDEA
+# ───────────────────────────────────────────
 .idea/
+*.iml
+*.ipr
+*.iws
 misc.xml
 deploymentTargetDropDown.xml
 render.experimental.xml
+modules.xml
+workspace.xml
+navEditor.xml
+assetWizardSettings.xml
 
-# Keystore files
+# ───────────────────────────────────────────
+# Android build artefacts
+# ───────────────────────────────────────────
+*.apk
+*.aab
+*.ap_
+*.dex
+output.json
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ───────────────────────────────────────────
+# Keystore & signing files  ⚠ NEVER commit
+# ───────────────────────────────────────────
 *.jks
 *.keystore
+release-keystore.properties
+signing.properties
 
-# Google Services (e.g. APIs or Firebase)
+# ───────────────────────────────────────────
+# Google Services & secrets  ⚠ NEVER commit
+# ───────────────────────────────────────────
 google-services.json
+# If you add Firebase / Cloud credentials later:
+# *-service-account.json
+# secrets.properties
 
-# Android Profiling
+# ───────────────────────────────────────────
+# Log and profiling files
+# ───────────────────────────────────────────
+*.log
 *.hprof
+*.trace
+
+# ───────────────────────────────────────────
+# OS-generated files
+# ───────────────────────────────────────────
+.DS_Store
+.DS_Store?
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ───────────────────────────────────────────
+# Kotlin & Java temporaries
+# ───────────────────────────────────────────
+*.class
+*.jar
+# Allow Gradle wrapper JAR
+!gradle/wrapper/gradle-wrapper.jar
+
+# ───────────────────────────────────────────
+# Test & code-coverage outputs
+# ───────────────────────────────────────────
+test-results/
+jacoco/
+coverage/
+*.exec
+
+# ───────────────────────────────────────────
+# NDK / CMake (not used, precautionary)
+# ───────────────────────────────────────────
+*.so
+obj/
+
+# ───────────────────────────────────────────
+# Antigravity / AI development environment
+# ───────────────────────────────────────────
+.gemini/
+.antigravity/
+
+# ───────────────────────────────────────────
+# Project-specific exclusions
+# ───────────────────────────────────────────
+# Leftover Phase-6 stub files at root (moved to proper locations)
+phase6-stubs-backup/
+
+# Gradle version directories stored at project root by older wrappers
+8.11.1/
+buildOutputCleanup/
+vcs-1/
+file-system.probe
