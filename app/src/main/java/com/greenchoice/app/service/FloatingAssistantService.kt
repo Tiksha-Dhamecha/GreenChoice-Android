@@ -25,6 +25,12 @@ import android.os.Process
 import com.greenchoice.app.network.BackendClient
 import com.greenchoice.app.capture.CaptureConsentActivity
 import com.greenchoice.app.network.NoProductException
+import android.graphics.Rect
+import com.greenchoice.app.network.BestOnScreenClient
+import com.greenchoice.app.network.NotEnoughProductsException
+import com.greenchoice.app.network.RankedProduct
+import com.greenchoice.app.network.ScreenLine
+import com.greenchoice.app.capture.ScreenCaptureService
 
 /**
  * Foreground service that displays a draggable floating GreenChoice leaf button
@@ -43,6 +49,11 @@ class FloatingAssistantService : Service() {
         const val ACTION_CAPTURE_FAILED = "com.greenchoice.app.CAPTURE_FAILED"
         const val EXTRA_TEXT = "screen_text"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_LINES = "screen_lines"
+        const val EXTRA_BOXES = "screen_boxes"
+        const val ACTION_SCROLL_PROGRESS = "com.greenchoice.app.SCROLL_PROGRESS"
+        const val ACTION_SCROLL_DONE = "com.greenchoice.app.SCROLL_DONE"
+        const val EXTRA_COUNT = "count"
 
         fun reportCaptureFailed(context: Context, message: String) {
             context.startService(
@@ -93,6 +104,13 @@ class FloatingAssistantService : Service() {
     private var resultText: TextView? = null
     private var captureBusy = false
     private var panelMessage: String? = null
+    private enum class CaptureMode { ANALYSE, BEST , SCROLL}
+    private var captureMode = CaptureMode.ANALYSE
+    private var highlightView: View? = null
+    private var bannerView: View? = null
+    private var bannerText: TextView? = null
+    private var pendingScreens: List<List<ScreenLine>>? = null
+    private val clearHighlight = Runnable { removeHighlight() }
     private val captureTimeout = Runnable {
         if (captureBusy) endCapture("Timed out waiting for screen capture")
     }
@@ -138,13 +156,6 @@ class FloatingAssistantService : Service() {
         ServiceStateManager.setRunning(this, true)
     }
 
-    // override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    //     if (intent?.action == ACTION_STOP) {
-    //         stopSelf()
-    //         return START_NOT_STICKY
-    //     }
-    //     return START_STICKY
-    // }
         override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
@@ -152,11 +163,33 @@ class FloatingAssistantService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_HIDE_FOR_CAPTURE -> {
+                removeHighlight()
                 removePanel()
                 removeFloatingButton()
             }
-            ACTION_CAPTURE_TEXT -> analyseCapturedText(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
+            ACTION_CAPTURE_TEXT -> {
+                if (captureMode == CaptureMode.BEST) {
+                    val lines = intent?.getStringArrayListExtra(EXTRA_LINES) ?: arrayListOf()
+                    val boxes = intent?.getIntArrayExtra(EXTRA_BOXES) ?: IntArray(0)
+                    findBestOnScreen(lines, boxes)
+                } else {
+                    analyseCapturedText(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
+                }
+            }
             ACTION_CAPTURE_FAILED -> endCapture(intent?.getStringExtra(EXTRA_ERROR) ?: "Capture failed")
+            ACTION_SCROLL_PROGRESS -> showBanner(intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0)
+            ACTION_SCROLL_DONE -> {
+                val count = intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0
+                val screens = (0 until count).map { n ->
+                    val lines = intent?.getStringArrayListExtra("lines_$n") ?: arrayListOf()
+                    val boxes = intent?.getIntArrayExtra("boxes_$n") ?: IntArray(0)
+                    lines.mapIndexedNotNull { i, text ->
+                        if (i * 4 + 3 >= boxes.size) null
+                        else ScreenLine(i, boxes[i * 4], boxes[i * 4 + 1], text)
+                    }
+                }
+                rankScrolled(screens)
+            }
         }
         return START_STICKY
     }
@@ -167,6 +200,8 @@ class FloatingAssistantService : Service() {
         removeFloatingButton()
         removeFloatingButton()
         removePanel()
+        removeHighlight()
+        removeBanner()
         ServiceStateManager.setRunning(this, false)
     }
 
@@ -188,6 +223,7 @@ class FloatingAssistantService : Service() {
         if (shouldShow && floatingView == null) {
             addFloatingButton()
         } else if (!shouldShow && floatingView != null) {
+            removeHighlight()
             removePanel()
             removeFloatingButton()
         }
@@ -254,6 +290,7 @@ class FloatingAssistantService : Service() {
                 MotionEvent.ACTION_UP -> {
                     if (!isDragging) {
                         // Tap: toggle the quick-action panel
+                         removeHighlight()
                         if (isPanelVisible) removePanel() else showPanel()
                     }
                     true
@@ -400,7 +437,7 @@ class FloatingAssistantService : Service() {
         listOf(
             "\uD83D\uDD0D  Analyse this product",        // 🔍
             "\uD83C\uDF3F  How sustainable is this?",   // 🌿
-            "♻\uFE0F  Find greener alternatives"
+            "♻\uFE0F  Find sustainable product"
         ).forEach { label ->
             val btn = TextView(ctx).apply {
                 text = label
@@ -415,6 +452,7 @@ class FloatingAssistantService : Service() {
                 background = btnBg
                 setOnClickListener {
                     if (label.contains("Analyse")) beginCapture()
+                    else if (label.contains("alternatives")) beginCapture(CaptureMode.SCROLL)
                 }
             }
             val lp = android.widget.LinearLayout.LayoutParams(
@@ -473,15 +511,30 @@ class FloatingAssistantService : Service() {
 }
     // ── Screen-capture flow ───────────────────────────────────────
 
-    private fun beginCapture() {
+        private fun beginCapture(mode: CaptureMode = CaptureMode.ANALYSE) {
         if (captureBusy) return
+        captureMode = mode
+        if (mode != CaptureMode.ANALYSE && lastForegroundPackage == "in.amazon.mShop.android.shopping") {
+            setPanelMessage("The Amazon app blocks screen capture on this phone. Open Amazon.in in Chrome to compare products.")
+            return
+        }
+        val retry = pendingScreens
+        if (mode == CaptureMode.SCROLL && retry != null) {
+            rankScrolled(retry)   // same screens again after a failed request
+            return
+        }
         captureBusy = true
         setPanelMessage("Waiting for screen-capture permission…")
         handler.removeCallbacks(captureTimeout)
-        handler.postDelayed(captureTimeout, 45_000)
+        handler.postDelayed(captureTimeout, if (mode == CaptureMode.SCROLL) 120_000 else 45_000)
         startActivity(
             Intent(this, CaptureConsentActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(
+                    ScreenCaptureService.EXTRA_MODE,
+                    if (mode == CaptureMode.SCROLL) ScreenCaptureService.MODE_SCROLL
+                    else ScreenCaptureService.MODE_ONE_SHOT
+                )
         )
     }
 
@@ -495,6 +548,7 @@ class FloatingAssistantService : Service() {
 
     /** Ends the capture flow, brings the button back and shows `message` in the panel. */
     private fun endCapture(message: String) {
+        removeBanner()
         handler.removeCallbacks(captureTimeout)
         captureBusy = false
         panelMessage = message
@@ -527,6 +581,250 @@ class FloatingAssistantService : Service() {
                             }
                         }
                     )
+                )
+            }
+        }.start()
+    }
+        // ── Highlight the greenest product on screen ──────────────────
+
+    private fun findBestOnScreen(lines: List<String>, boxes: IntArray) {
+        handler.removeCallbacks(captureTimeout)
+        captureBusy = false
+        panelMessage = "Comparing the products on this screen…"
+        if (floatingView == null) addFloatingButton()
+        removePanel()
+        showPanel()
+
+        val screenLines = lines.mapIndexedNotNull { i, text ->
+            if (i * 4 + 3 >= boxes.size) null
+            else ScreenLine(i, boxes[i * 4], boxes[i * 4 + 1], text)
+        }
+        Thread {
+            val result = BestOnScreenClient.rank(screenLines)
+            handler.post {
+                if (panelView == null && floatingView == null) return@post
+                result.fold(
+                    onSuccess = { ranked -> showBestResult(ranked, boxes) },
+                    onFailure = { e ->
+                        setPanelMessage(
+                            when (e) {
+                                is NoProductException ->
+                                    "I couldn't find a product list on this screen. Open a search-results page and try again."
+                                is NotEnoughProductsException ->
+                                    "Only one product is visible. Scroll so two or more show, then try again."
+                                else -> "Couldn't reach backend: ${e.message}"
+                            }
+                        )
+                    }
+                )
+            }
+        }.start()
+    }
+
+    private fun showBestResult(ranked: List<RankedProduct>, boxes: IntArray) {
+        val best = ranked.firstOrNull() ?: return
+        var left = Int.MAX_VALUE
+        var top = Int.MAX_VALUE
+        var right = 0
+        var bottom = 0
+        for (id in best.lineIds) {
+            if (id < 0 || id * 4 + 3 >= boxes.size) continue
+            left = minOf(left, boxes[id * 4])
+            top = minOf(top, boxes[id * 4 + 1])
+            right = maxOf(right, boxes[id * 4 + 2])
+            bottom = maxOf(bottom, boxes[id * 4 + 3])
+        }
+        val summary = "Greenest on this screen: ${best.title}\n" +
+            "Grade ${best.grade} · ${best.score}/10 · compared ${ranked.size} products"
+        if (left == Int.MAX_VALUE) {
+            setPanelMessage("$summary\n(I couldn't work out where it is on the screen.)")
+            return
+        }
+        panelMessage = summary
+        removePanel()
+        showHighlight(Rect(left, top, right, bottom), "Greenest pick · ${best.grade} ${best.score}")
+    }
+
+    private fun showHighlight(rect: Rect, label: String) {
+        removeHighlight()
+        val pad = dpToPx(8)
+        val chipH = dpToPx(26)
+        val screenW = resources.displayMetrics.widthPixels
+        val left = (rect.left - pad).coerceAtLeast(0)
+        val top = (rect.top - pad - chipH).coerceAtLeast(0)
+        val width = (rect.right + pad - left).coerceAtMost(screenW - left)
+        val height = rect.bottom + pad - top
+
+        val box = FrameLayout(this)
+        box.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(12).toFloat()
+            setColor(AndroidColor.argb(40, 34, 197, 94))
+            setStroke(dpToPx(3), AndroidColor.parseColor("#22C55E"))
+        }
+        val chip = TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTextColor(pureWhite)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dpToPx(12).toFloat()
+                setColor(AndroidColor.parseColor("#16A34A"))
+            }
+        }
+        box.addView(
+            chip,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dpToPx(8), dpToPx(6), 0, 0) }
+        )
+
+        val params = WindowManager.LayoutParams(
+            width, height,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = left
+            y = top
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        highlightView = box
+        windowManager.addView(box, params)
+        handler.removeCallbacks(clearHighlight)
+        handler.postDelayed(clearHighlight, 12_000)   // the highlight does not follow scrolling
+    }
+
+    private fun removeHighlight() {
+        handler.removeCallbacks(clearHighlight)
+        highlightView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+            highlightView = null
+        }
+    }
+        // ── Scroll session UI ─────────────────────────────────────────
+
+    private fun showBanner(count: Int) {
+        val text = when {
+            count == 0 -> "Scroll through the results (2–3 swipes), then tap Done"
+            count >= 5 -> "$count screens read — tap Done"
+            else -> "$count screen${if (count == 1) "" else "s"} read — keep scrolling, then tap Done"
+        }
+        bannerText?.let {
+            it.text = text
+            return
+        }
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpToPx(16), dpToPx(8), dpToPx(12), dpToPx(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dpToPx(16).toFloat()
+                setColor(deepTeal)
+            }
+        }
+        val label = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            setTextColor(pureWhite)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        val done = TextView(this).apply {
+            this.text = "Done"
+            textSize = 14f
+            setTextColor(deepTeal)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dpToPx(14).toFloat()
+                setColor(richMint)
+            }
+            setOnClickListener { finishScrolling() }
+        }
+        row.addView(label)
+        row.addView(done)
+        val params = WindowManager.LayoutParams(
+            resources.displayMetrics.widthPixels - dpToPx(24),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dpToPx(8)
+        }
+        bannerView = row
+        bannerText = label
+        windowManager.addView(row, params)
+    }
+
+    private fun removeBanner() {
+        bannerView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+        }
+        bannerView = null
+        bannerText = null
+    }
+
+    private fun finishScrolling() {
+        bannerText?.text = "Reading what you scrolled past…"
+        startService(
+            Intent(this, ScreenCaptureService::class.java)
+                .setAction(ScreenCaptureService.ACTION_FINISH_SCROLL)
+        )
+    }
+
+    private fun rankScrolled(screens: List<List<ScreenLine>>) {
+        removeBanner()
+        handler.removeCallbacks(captureTimeout)
+        captureBusy = false
+        pendingScreens = screens
+        panelMessage = "Comparing the products you scrolled past…"
+        if (floatingView == null) addFloatingButton()
+        removePanel()
+        showPanel()
+        Thread {
+            val result = BestOnScreenClient.rankAcross(screens)
+            handler.post {
+                if (panelView == null && floatingView == null) return@post
+                result.fold(
+                    onSuccess = { ranked ->
+                        pendingScreens = null
+                        val best = ranked.firstOrNull() ?: return@fold
+                        val top = ranked.take(3).mapIndexed { i, p ->
+                            "${i + 1}. ${p.title} (${p.grade} ${p.score})"
+                        }.joinToString("\n")
+                        setPanelMessage(
+                            "Greenest of ${ranked.size} products:\n$top\n\n" +
+                                "The winner was on screen ${best.screen} of ${screens.size}. Scroll back to find it."
+                        )
+                    },
+                    onFailure = { e ->
+                        if (e is NoProductException || e is NotEnoughProductsException) pendingScreens = null
+                        setPanelMessage(
+                            when (e) {
+                                is NoProductException ->
+                                    "I couldn't find a product list in what you scrolled. Open a search-results page and try again."
+                                is NotEnoughProductsException ->
+                                    "Only one product was found. Scroll through more results and try again."
+                                else ->
+                                    "Couldn't reach backend: ${e.message}\nTap Find greener alternatives to try the same screens again."
+                            }
+                        )
+                    }
                 )
             }
         }.start()

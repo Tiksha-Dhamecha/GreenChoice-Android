@@ -40,7 +40,7 @@ class ShareReceiverActivity : Activity() {
             handler.post {
                 if (isFinishing || isDestroyed) return@post
                 // The shared text is shown below the result while we learn what each app sends (debug)
-                val debug = "\n\n— Shared text —\n${text.take(300)}"
+                val debug = " "
                 message.text = result.fold(
                     onSuccess = { r ->
                         "${r.detectedTitle}\n\nGrade ${r.grade} · ${r.score}/10\n\n${r.explanation}$debug"

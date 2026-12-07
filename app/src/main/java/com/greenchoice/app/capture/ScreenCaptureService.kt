@@ -38,11 +38,18 @@ class ScreenCaptureService : Service() {
         private const val CHANNEL_ID = "greenchoice_capture"
         private const val NOTIFICATION_ID = 4102
 
-        fun start(context: Context, resultCode: Int, data: Intent) {
+                const val EXTRA_MODE = "mode"
+        const val MODE_ONE_SHOT = "one_shot"
+        const val MODE_SCROLL = "scroll"
+        const val ACTION_FINISH_SCROLL = "com.greenchoice.app.FINISH_SCROLL"
+        private const val MAX_SCREENS = 5
+
+        fun start(context: Context, resultCode: Int, data: Intent, mode: String = MODE_ONE_SHOT) {
             context.startForegroundService(
                 Intent(context, ScreenCaptureService::class.java)
                     .putExtra(EXTRA_RESULT_CODE, resultCode)
                     .putExtra(EXTRA_DATA, data)
+                    .putExtra(EXTRA_MODE, mode)
             )
         }
     }
@@ -53,10 +60,32 @@ class ScreenCaptureService : Service() {
     private var reader: ImageReader? = null
     private var finished = false
     private var displayStartedAt = 0L
+        // Scroll session state
+    private var scrolling = false
+    private var held: Image? = null
+    private var pending = false
+    private var quiet = 0
+    private var ocrBusy = false
+    private var finishRetried = false
+    private var scrollStartedAt = 0L
+    private var lastKeyAt = 0L
+    private val screenLines = ArrayList<ArrayList<String>>()
+    private val screenBoxes = ArrayList<IntArray>()
+    private val seenKeys = HashSet<String>()
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            if (!scrolling) return
+            pollFrame()
+            handler.postDelayed(this, 400)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_FINISH_SCROLL) {
+            if (scrolling) finishScroll() else stopSelf()
+            return START_NOT_STICKY
+        }
         try {
             startAsForeground()
         } catch (e: Exception) {
@@ -74,11 +103,14 @@ class ScreenCaptureService : Service() {
 
         // Hide the floating button and panel first so they are not in the screenshot
         sendToOverlay(FloatingAssistantService.ACTION_HIDE_FOR_CAPTURE)
+        if (intent?.getStringExtra(EXTRA_MODE) == MODE_SCROLL) {
+            handler.postDelayed({ startScroll(resultCode, data) }, 700)
+            return START_NOT_STICKY
+        }
         handler.postDelayed({ startCapture(resultCode, data) }, 700)
-                handler.postDelayed({ if (!finished) fail("No usable screen image arrived in time") }, 10_000)
+        handler.postDelayed({ if (!finished) fail("No usable screen image arrived in time") }, 10_000)
         return START_NOT_STICKY
     }
-
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         releaseCapture()
@@ -136,7 +168,7 @@ class ScreenCaptureService : Service() {
                 val bitmap = try { toBitmap(image) } finally { image.close() }
                 // Ignore the first frames and any all-black frame: wait for real content
                 if (SystemClock.uptimeMillis() - displayStartedAt < 600 || looksBlank(bitmap)) {
-                    saveDebugFrame(bitmap)
+                    // saveDebugFrame(bitmap)
                     return@setOnImageAvailableListener
                 }
                 finished = true
@@ -164,7 +196,7 @@ class ScreenCaptureService : Service() {
     }
 
     private fun recognize(bitmap: Bitmap) {
-        saveDebugFrame(bitmap)
+        // saveDebugFrame(bitmap)
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             .process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { result ->
@@ -173,8 +205,23 @@ class ScreenCaptureService : Service() {
                 if (text.length < 20) {
                     sendFailure("No readable text found on the screen")
                 } else {
+                    // Also send each line of text with its position (used to highlight a product)
+                    val lines = result.textBlocks.flatMap { it.lines }
+                        .filter { it.boundingBox != null }.take(150)
+                    val boxes = IntArray(lines.size * 4)
+                    lines.forEachIndexed { i, line ->
+                        val b = line.boundingBox!!
+                        boxes[i * 4] = b.left
+                        boxes[i * 4 + 1] = b.top
+                        boxes[i * 4 + 2] = b.right
+                        boxes[i * 4 + 3] = b.bottom
+                    }
                     sendToOverlay(FloatingAssistantService.ACTION_CAPTURE_TEXT) {
                         it.putExtra(FloatingAssistantService.EXTRA_TEXT, text)
+                        it.putStringArrayListExtra(
+                            FloatingAssistantService.EXTRA_LINES, ArrayList(lines.map { l -> l.text })
+                        )
+                        it.putExtra(FloatingAssistantService.EXTRA_BOXES, boxes)
                     }
                 }
                 end()
@@ -206,17 +253,144 @@ class ScreenCaptureService : Service() {
     }
 
     /** Debug aid: keeps the last frame we received so we can see what the app actually got. */
-    private fun saveDebugFrame(bitmap: Bitmap) {
-        try {
-            File(cacheDir, "last_capture.png").outputStream().use {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
-        } catch (e: Exception) {
-            Log.w("GCCapture", "could not save frame: ${e.message}")
+    // private fun saveDebugFrame(bitmap: Bitmap) {
+    //     try {
+    //         File(cacheDir, "last_capture.png").outputStream().use {
+    //             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+    //         }
+    //     } catch (e: Exception) {
+    //         Log.w("GCCapture", "could not save frame: ${e.message}")
+    //     }
+    // }
+    // ── Scroll session ────────────────────────────────────────────
+
+    private fun screenSize(): Pair<Int, Int> {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.maximumWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val m = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(m)
+            m.widthPixels to m.heightPixels
         }
     }
 
+    private fun startScroll(resultCode: Int, data: Intent) {
+        try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val mp = mpm.getMediaProjection(resultCode, data)
+                ?: throw IllegalStateException("screen capture permission was not accepted")
+            projection = mp
+            // If the user stops sharing from the status bar, finish with what we have
+            mp.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    handler.post { if (scrolling) finishScroll() }
+                }
+            }, handler)
+
+            val (w, h) = screenSize()
+            val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+            reader = r
+            scrollStartedAt = SystemClock.uptimeMillis()
+            lastKeyAt = scrollStartedAt
+            display = mp.createVirtualDisplay(
+                "greenchoice-scroll", w, h, resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler
+            )
+            scrolling = true
+            sendToOverlay(FloatingAssistantService.ACTION_SCROLL_PROGRESS) {
+                it.putExtra(FloatingAssistantService.EXTRA_COUNT, 0)
+            }
+            handler.post(pollRunnable)
+            handler.postDelayed({ if (scrolling) finishScroll() }, 90_000)
+        } catch (e: Exception) {
+            fail("Could not start capture: ${e.message}")
+        }
+    }
+
+    /** Runs every 400 ms. "No new frame for ~1 second" means the screen has settled. */
+    private fun pollFrame() {
+        val r = reader ?: return
+        val image = try { r.acquireLatestImage() } catch (e: Exception) { null }
+        if (image != null) {
+            held?.close()
+            held = image
+            quiet = 0
+            pending = true
+        } else {
+            quiet++
+        }
+        val now = SystemClock.uptimeMillis()
+        if (now - scrollStartedAt < 900) return   // overlays are still disappearing
+        val settled = pending && quiet >= 2
+        val stale = pending && now - lastKeyAt > 2500   // fallback for screens that never settle
+        if ((settled || stale) && !ocrBusy && screenLines.size < MAX_SCREENS) {
+            val frame = held ?: return
+            val bitmap = toBitmap(frame)
+            pending = false
+            lastKeyAt = now
+            if (!looksBlank(bitmap)) readScreen(bitmap)
+        }
+    }
+
+    private fun readScreen(bitmap: Bitmap) {
+        ocrBusy = true
+        val bannerTop = bitmap.height - (80 * resources.displayMetrics.density).toInt()
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            .process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener { result ->
+                val lines = ArrayList<String>()
+                val boxes = ArrayList<Int>()
+                for (line in result.textBlocks.flatMap { it.lines }) {
+                    val b = line.boundingBox ?: continue
+                    val t = line.text.trim()
+                    if (b.bottom > bannerTop) continue                              // our own banner
+                    if (t.length < 10 || t.count { it.isLetter() } < 5) continue    // prices, ratings, badges
+                    val key = t.lowercase().filter { it.isLetterOrDigit() }
+                    if (!seenKeys.add(key)) continue                                // already on an earlier screen
+                    lines.add(t)
+                    boxes.addAll(listOf(b.left, b.top, b.right, b.bottom))
+                    if (lines.size >= 60) break
+                }
+                Log.d("GCScroll", "screen ${screenLines.size + 1}: kept ${lines.size} lines")
+                if (lines.size >= 3) {
+                    screenLines.add(lines)
+                    screenBoxes.add(boxes.toIntArray())
+                    sendToOverlay(FloatingAssistantService.ACTION_SCROLL_PROGRESS) {
+                        it.putExtra(FloatingAssistantService.EXTRA_COUNT, screenLines.size)
+                    }
+                }
+                ocrBusy = false
+            }
+            .addOnFailureListener { ocrBusy = false }
+    }
+
+    private fun finishScroll() {
+        if (ocrBusy && !finishRetried) {   // let a screen that is being read finish first
+            finishRetried = true
+            handler.postDelayed({ finishScroll() }, 600)
+            return
+        }
+        scrolling = false
+        handler.removeCallbacks(pollRunnable)
+        releaseCapture()
+        if (screenLines.isEmpty()) {
+            sendFailure("I couldn't read any screens. Scroll a little and try again.")
+        } else {
+            sendToOverlay(FloatingAssistantService.ACTION_SCROLL_DONE) { out ->
+                out.putExtra(FloatingAssistantService.EXTRA_COUNT, screenLines.size)
+                screenLines.forEachIndexed { n, lines ->
+                    out.putStringArrayListExtra("lines_$n", lines)
+                    out.putExtra("boxes_$n", screenBoxes[n])
+                }
+            }
+        }
+        end()
+    }
     private fun releaseCapture() {
+        held?.close(); held = null
         display?.release(); display = null
         reader?.close(); reader = null
         projection?.stop(); projection = null

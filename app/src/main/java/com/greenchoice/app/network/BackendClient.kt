@@ -17,7 +17,8 @@ class NoProductException : Exception("No single product found on screen")
 
 object BackendClient {
     // Reached through `adb reverse tcp:5000 tcp:5000` (USB), so localhost = your laptop.
-    private const val BASE_URL = "http://localhost:5000"
+    const val BASE_URL = "https://greenchoice-ai-sustainable-extension.onrender.com"
+    const val APP_KEY = "BRbzsg14Hzv5ZHr99H6vcAeysmGX7sQX"
 
     fun analyze(
         title: String,
@@ -41,10 +42,11 @@ object BackendClient {
         val conn = URL(BASE_URL + path).openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 60_000
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 100_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setRequestProperty("X-GC-Key", APP_KEY)
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
 
             val code = conn.responseCode

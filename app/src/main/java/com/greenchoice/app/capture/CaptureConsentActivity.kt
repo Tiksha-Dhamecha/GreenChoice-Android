@@ -16,7 +16,10 @@ class CaptureConsentActivity : ComponentActivity() {
     ) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
-            ScreenCaptureService.start(this, result.resultCode, data)
+            ScreenCaptureService.start(
+                this, result.resultCode, data,
+                intent.getStringExtra(ScreenCaptureService.EXTRA_MODE) ?: ScreenCaptureService.MODE_ONE_SHOT
+            )
         } else {
             FloatingAssistantService.reportCaptureFailed(this, "Screen capture was cancelled")
         }
