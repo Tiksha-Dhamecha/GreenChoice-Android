@@ -24,5 +24,11 @@ data class ScanHistoryEntity(
     val productUrl: String? = null,
     val retailerProductId: String? = null,
     val identityKey: String? = null,
-    val scannedAt: Long
+    val scannedAt: Long,
+    val materialsScore: Double? = null,
+    val lifespanScore: Double? = null,
+    val endOfLifeScore: Double? = null,
+    val evidenceScore: Double? = null,
+    val carbonKg: Double? = null,
+    val waterLiters: Double? = null
 )

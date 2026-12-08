@@ -1,3 +1,4 @@
+// ScanHistoryDao.kt
 package com.greenchoice.app.data
 
 import androidx.room.Dao

@@ -10,7 +10,13 @@ data class AnalysisResult(
     val materials: List<String>,
     val explanation: String,
     val confidence: String,
-    val detectedTitle: String = ""
+    val detectedTitle: String = "",
+    val materialsScore: Double? = null,
+    val lifespanScore: Double? = null,
+    val endOfLifeScore: Double? = null,
+    val evidenceScore: Double? = null,
+    val carbonKg: Double? = null,
+    val waterLiters: Double? = null
 )
 
 class NoProductException : Exception("No single product found on screen")
@@ -36,6 +42,9 @@ object BackendClient {
 
     fun analyzeText(screenText: String): Result<AnalysisResult> =
         post("/analyze_text", JSONObject().put("screen_text", screenText))
+    
+    private fun JSONObject.numberOrNull(name: String): Double? =
+        if (has(name) && !isNull(name)) optDouble(name) else null
 
     /** Blocking call: run it off the main thread. */
     private fun post(path: String, body: JSONObject): Result<AnalysisResult> {
@@ -68,7 +77,14 @@ object BackendClient {
                     materials = List(mats?.length() ?: 0) { mats!!.getString(it) },
                     explanation = j.optString("explanation"),
                     confidence = j.optString("confidence"),
-                    detectedTitle = j.optString("detectedTitle")
+                    // detectedTitle = j.optString("detectedTitle")
+                    detectedTitle = j.optString("detectedTitle"),
+                    materialsScore = j.optJSONObject("factors")?.numberOrNull("materials"),
+                    lifespanScore = j.optJSONObject("factors")?.numberOrNull("lifespan"),
+                    endOfLifeScore = j.optJSONObject("factors")?.numberOrNull("endOfLife"),
+                    evidenceScore = j.optJSONObject("factors")?.numberOrNull("evidence"),
+                    carbonKg = j.numberOrNull("carbonFootprintKg"),
+                    waterLiters = j.numberOrNull("waterUsageLiters")
                 )
             )
         } catch (e: Exception) {

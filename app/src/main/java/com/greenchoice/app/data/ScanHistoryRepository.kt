@@ -1,5 +1,6 @@
+// scanHistoryRepository.kt
 package com.greenchoice.app.data
-
+ 
 import android.content.Context
 import androidx.room.withTransaction
 import com.greenchoice.app.network.AnalysisResult
@@ -21,6 +22,12 @@ data class PendingScanSave(
     val retailerProductId: String?,
     val identityKey: String?,
     val scannedAt: Long,
+    val materialsScore: Double? = null,
+    val lifespanScore: Double? = null,
+    val endOfLifeScore: Double? = null,
+    val evidenceScore: Double? = null,
+    val carbonKg: Double? = null,
+    val waterLiters: Double? = null,
     var savedRecordId: Long? = null
 ) {
     companion object {
@@ -45,7 +52,13 @@ data class PendingScanSave(
                 productUrl = identity.productUrl,
                 retailerProductId = identity.retailerProductId,
                 identityKey = identity.identityKey,
-                scannedAt = scannedAt
+                scannedAt = scannedAt,
+                materialsScore = analysis.materialsScore,
+                lifespanScore = analysis.lifespanScore,
+                endOfLifeScore = analysis.endOfLifeScore,
+                evidenceScore = analysis.evidenceScore,
+                carbonKg = analysis.carbonKg,
+                waterLiters = analysis.waterLiters
             )
         }
     }
@@ -86,7 +99,13 @@ class ScanHistoryRepository(
                         retailer = pending.retailer ?: existingByIdentity.retailer,
                         productUrl = pending.productUrl ?: existingByIdentity.productUrl,
                         retailerProductId = pending.retailerProductId ?: existingByIdentity.retailerProductId,
-                        scannedAt = pending.scannedAt
+                        scannedAt = pending.scannedAt,
+                        materialsScore = pending.materialsScore,
+                        lifespanScore = pending.lifespanScore,
+                        endOfLifeScore = pending.endOfLifeScore,
+                        evidenceScore = pending.evidenceScore,
+                        carbonKg = pending.carbonKg,
+                        waterLiters = pending.waterLiters
                     )
                     dao.updateScan(updated)
                     existingByIdentity.id
@@ -103,7 +122,13 @@ class ScanHistoryRepository(
                             productUrl = pending.productUrl,
                             retailerProductId = pending.retailerProductId,
                             identityKey = key,
-                            scannedAt = pending.scannedAt
+                            scannedAt = pending.scannedAt,
+                            materialsScore = pending.materialsScore,
+                            lifespanScore = pending.lifespanScore,
+                            endOfLifeScore = pending.endOfLifeScore,
+                            evidenceScore = pending.evidenceScore,
+                            carbonKg = pending.carbonKg,
+                            waterLiters = pending.waterLiters
                         )
                     )
                 }

@@ -36,6 +36,7 @@ import com.greenchoice.app.data.ProductIdentity
 import com.greenchoice.app.data.ProductIdentityExtractor
 import com.greenchoice.app.data.ScanHistoryRepository
 import kotlinx.coroutines.runBlocking
+import com.greenchoice.app.network.AnalysisResult
 
 /**
  * Foreground service that displays a draggable floating GreenChoice leaf button
@@ -120,12 +121,14 @@ class FloatingAssistantService : Service() {
     private var saveStatusMessage: String? = null
     private var saveStatusError = false
     private var isSavingRetry = false
-    private enum class CaptureMode { ANALYSE, BEST , SCROLL}
+    private enum class CaptureMode { ANALYSE, BEST , SCROLL , WHY}
     private var captureMode = CaptureMode.ANALYSE
     private var highlightView: View? = null
     private var bannerView: View? = null
     private var bannerText: TextView? = null
     private var pendingScreens: List<List<ScreenLine>>? = null
+    private var lastAnalysis: AnalysisResult? = null
+    private var lastAnalysisAt = 0L
     private val clearHighlight = Runnable { removeHighlight() }
     private val captureTimeout = Runnable {
         if (captureBusy) endCapture("Timed out waiting for screen capture")
@@ -463,10 +466,10 @@ class FloatingAssistantService : Service() {
 
         // Action buttons
         listOf(
-            "\uD83D\uDD0D  Analyse this product",        // 🔍
-            "\uD83C\uDF3F  How sustainable is this?",   // 🌿
-            "♻\uFE0F\uDF3F  Find sustainable product",
-        ).forEach { label ->
+            "analyse" to "\uD83D\uDD0D  Analyse this product",
+            "why" to "\uD83C\uDF3F  Why this grade?",
+            "find" to "♻\uFE0F\uDF3F  Find sustainable product",
+        ).forEach { (key, label) ->
             val btn = TextView(ctx).apply {
                 text = label
                 textSize = 13f
@@ -479,8 +482,11 @@ class FloatingAssistantService : Service() {
                 }
                 background = btnBg
                 setOnClickListener {
-                    if (label.contains("Analyse")) beginCapture()
-                    else if (label.contains("Find sustainable")) beginCapture(CaptureMode.SCROLL)
+                    when (key) {
+                        "analyse" -> beginCapture()
+                        "why" -> showWhyGrade()
+                        "find" -> beginCapture(CaptureMode.SCROLL)
+                    }
                 }
             }
             val lp = android.widget.LinearLayout.LayoutParams(
@@ -571,8 +577,14 @@ class FloatingAssistantService : Service() {
         private fun beginCapture(mode: CaptureMode = CaptureMode.ANALYSE) {
         if (captureBusy) return
         captureMode = mode
-        if (mode != CaptureMode.ANALYSE && lastForegroundPackage == "in.amazon.mShop.android.shopping") {
+        if ((mode == CaptureMode.BEST || mode == CaptureMode.SCROLL) &&
+            lastForegroundPackage == "in.amazon.mShop.android.shopping"
+        ) {
             setPanelMessage("The Amazon app blocks screen capture on this phone. Open Amazon.in in Chrome to compare products.")
+            return
+        }
+        if (mode == CaptureMode.WHY && lastForegroundPackage == "in.amazon.mShop.android.shopping") {
+            setPanelMessage("The Amazon app blocks screen capture on this phone. Tap Share on the product page and choose GreenChoice.")
             return
         }
         val retry = pendingScreens
@@ -580,7 +592,7 @@ class FloatingAssistantService : Service() {
             rankScrolled(retry)   // same screens again after a failed request
             return
         }
-        captureRetailer = if (mode == CaptureMode.ANALYSE && hasUsageAccess(this)) {
+        captureRetailer = if ((mode == CaptureMode.ANALYSE || mode == CaptureMode.WHY) && hasUsageAccess(this)) {
             ProductIdentityExtractor.fromPackageName(lastForegroundPackage)
         } else {
             null
@@ -672,6 +684,7 @@ class FloatingAssistantService : Service() {
         captureBusy = false
         clearSaveStatus()
         val retailerForScan = captureRetailer
+        val showWhy = captureMode == CaptureMode.WHY
         panelMessage = "Read ${text.length} characters, analysing…"
         if (floatingView == null) addFloatingButton()
         removePanel()
@@ -705,9 +718,13 @@ class FloatingAssistantService : Service() {
                         saveStatusMessage = "Could not save to History"
                         saveStatusError = true
                     }
+                    lastAnalysis = analysis
+                    lastAnalysisAt = System.currentTimeMillis()
                     if (panelView == null) return@post
                     setPanelMessage(
-                        "${analysis.detectedTitle}\nGrade ${analysis.grade} · ${analysis.score}/10\n${analysis.explanation}"
+                        if (showWhy) whyText(analysis)
+                        else "${analysis.detectedTitle}\nGrade ${analysis.grade} · ${analysis.score}/10\n" +
+                            "${analysis.explanation}\n\nTap “Why this grade?” for the breakdown."
                     )
                     updateSaveStatusViews()
                 }
@@ -1016,6 +1033,51 @@ class FloatingAssistantService : Service() {
             Intent(this, ScreenCaptureService::class.java)
                 .setAction(ScreenCaptureService.ACTION_STOP_TRACK)
         )
+    }
+        // ── "Why this grade?" ─────────────────────────────────────────
+
+    /** Explains the product just analysed; if there isn't a recent one, analyses first. */
+    private fun showWhyGrade() {
+        val recent = lastAnalysis
+        if (recent != null && System.currentTimeMillis() - lastAnalysisAt < 10 * 60 * 1000) {
+            setPanelMessage(whyText(recent))
+        } else {
+            beginCapture(CaptureMode.WHY)
+        }
+    }
+
+    private fun num(v: Double): String =
+        if (v % 1.0 == 0.0) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
+
+    private fun whyText(a: AnalysisResult): String {
+        // Weights are the ones the backend uses to combine the four ratings
+        val rated = listOf(
+            Triple("Materials", a.materialsScore, 50),
+            Triple("Lifespan & reuse", a.lifespanScore, 25),
+            Triple("End of life", a.endOfLifeScore, 20),
+            Triple("Evidence in listing", a.evidenceScore, 5)
+        ).filter { it.second != null }
+        if (rated.isEmpty()) {
+            return "${a.detectedTitle}\nGrade ${a.grade} · ${num(a.score)}/10\n" +
+                "The score breakdown isn't available for this scan. Analyse the product again."
+        }
+        val lines = rated.joinToString("\n") { (name, value, weight) ->
+            "• $name: ${num(value!!)}/10 ($weight% of the score)"
+        }
+        val strongest = rated.maxByOrNull { it.second!! }!!.first
+        val weakest = rated.minByOrNull { it.second!! }!!.first
+        val materials = if (a.materials.isEmpty()) "not stated" else a.materials.joinToString(", ")
+        val footprint = listOfNotNull(
+            a.carbonKg?.let { "CO₂ ≈ ${num(it)} kg" },
+            a.waterLiters?.let { "water ≈ ${num(it)} L" }
+        ).joinToString(" · ")
+        return buildString {
+            append("Why grade ${a.grade} (${num(a.score)}/10)?\n${a.detectedTitle}\n\n$lines\n\n")
+            append("Strongest: $strongest · Weakest: $weakest\nMaterials: $materials")
+            if (footprint.isNotEmpty()) append("\nRough estimate per item: $footprint")
+            if (a.confidence.isNotBlank()) append("\nConfidence: ${a.confidence}")
+            append("\nEstimated from the listing text, not a certified rating.")
+        }
     }
 
 
