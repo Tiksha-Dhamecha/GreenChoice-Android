@@ -31,6 +31,11 @@ import com.greenchoice.app.network.NotEnoughProductsException
 import com.greenchoice.app.network.RankedProduct
 import com.greenchoice.app.network.ScreenLine
 import com.greenchoice.app.capture.ScreenCaptureService
+import com.greenchoice.app.data.PendingScanSave
+import com.greenchoice.app.data.ProductIdentity
+import com.greenchoice.app.data.ProductIdentityExtractor
+import com.greenchoice.app.data.ScanHistoryRepository
+import kotlinx.coroutines.runBlocking
 
 /**
  * Foreground service that displays a draggable floating GreenChoice leaf button
@@ -54,6 +59,10 @@ class FloatingAssistantService : Service() {
         const val ACTION_SCROLL_PROGRESS = "com.greenchoice.app.SCROLL_PROGRESS"
         const val ACTION_SCROLL_DONE = "com.greenchoice.app.SCROLL_DONE"
         const val EXTRA_COUNT = "count"
+        const val ACTION_HIGHLIGHT = "com.greenchoice.app.HIGHLIGHT"
+        const val ACTION_HIGHLIGHT_CLEAR = "com.greenchoice.app.HIGHLIGHT_CLEAR"
+        const val ACTION_TRACK_ENDED = "com.greenchoice.app.TRACK_ENDED"
+        const val EXTRA_RECT = "rect"
 
         fun reportCaptureFailed(context: Context, message: String) {
             context.startService(
@@ -102,8 +111,15 @@ class FloatingAssistantService : Service() {
     private var floatingView: View? = null
     private var panelView: View? = null
     private var resultText: TextView? = null
+    private var saveStatusText: TextView? = null
+    private var retrySaveButton: TextView? = null
     private var captureBusy = false
     private var panelMessage: String? = null
+    private var captureRetailer: String? = null
+    private var pendingRetryScan: PendingScanSave? = null
+    private var saveStatusMessage: String? = null
+    private var saveStatusError = false
+    private var isSavingRetry = false
     private enum class CaptureMode { ANALYSE, BEST , SCROLL}
     private var captureMode = CaptureMode.ANALYSE
     private var highlightView: View? = null
@@ -120,6 +136,10 @@ class FloatingAssistantService : Service() {
     private var lastQueryTime = 0L
     private var lastX: Int? = null
     private var lastY: Int? = null
+    private var tracking = false
+    private var trackLabel = ""
+    private var bannerButton: TextView? = null
+    private val trackTimeout = Runnable { endTracking() }
 
     private val visibilityWatcher = object : Runnable {
         override fun run() {
@@ -190,6 +210,14 @@ class FloatingAssistantService : Service() {
                 }
                 rankScrolled(screens)
             }
+            ACTION_HIGHLIGHT -> {
+                val r = intent?.getIntArrayExtra(EXTRA_RECT)
+                if (tracking && r != null && r.size == 4) {
+                    showHighlight(Rect(r[0], r[1], r[2], r[3]), trackLabel, autoHide = false)
+                }
+            }
+            ACTION_HIGHLIGHT_CLEAR -> removeHighlight()
+            ACTION_TRACK_ENDED -> endTracking(fromService = true)
         }
         return START_STICKY
     }
@@ -437,7 +465,7 @@ class FloatingAssistantService : Service() {
         listOf(
             "\uD83D\uDD0D  Analyse this product",        // 🔍
             "\uD83C\uDF3F  How sustainable is this?",   // 🌿
-            "♻\uFE0F  Find sustainable product"
+            "♻\uFE0F\uDF3F  Find sustainable product",
         ).forEach { label ->
             val btn = TextView(ctx).apply {
                 text = label
@@ -452,7 +480,7 @@ class FloatingAssistantService : Service() {
                 background = btnBg
                 setOnClickListener {
                     if (label.contains("Analyse")) beginCapture()
-                    else if (label.contains("alternatives")) beginCapture(CaptureMode.SCROLL)
+                    else if (label.contains("Find sustainable")) beginCapture(CaptureMode.SCROLL)
                 }
             }
             val lp = android.widget.LinearLayout.LayoutParams(
@@ -472,6 +500,35 @@ class FloatingAssistantService : Service() {
         }
         resultText = result
         inner.addView(result)
+
+        val saveStatus = TextView(ctx).apply {
+            textSize = 11f
+            setPadding(0, dpToPx(2), 0, dpToPx(2))
+        }
+        saveStatusText = saveStatus
+        inner.addView(saveStatus)
+
+        val retryBtn = TextView(ctx).apply {
+            text = "Retry save"
+            textSize = 12f
+            setTextColor(pureWhite)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dpToPx(12), dpToPx(8), dpToPx(12), dpToPx(8))
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                setColor(deepTeal)
+                cornerRadius = dpToPx(10).toFloat()
+            }
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dpToPx(4), 0, dpToPx(4)) }
+            setOnClickListener { retryPendingSave() }
+        }
+        retrySaveButton = retryBtn
+        inner.addView(retryBtn)
+        updateSaveStatusViews()
 
         // // Note at bottom
         // val note = TextView(ctx).apply {
@@ -523,6 +580,12 @@ class FloatingAssistantService : Service() {
             rankScrolled(retry)   // same screens again after a failed request
             return
         }
+        captureRetailer = if (mode == CaptureMode.ANALYSE && hasUsageAccess(this)) {
+            ProductIdentityExtractor.fromPackageName(lastForegroundPackage)
+        } else {
+            null
+        }
+        clearSaveStatus()
         captureBusy = true
         setPanelMessage("Waiting for screen-capture permission…")
         handler.removeCallbacks(captureTimeout)
@@ -551,37 +614,116 @@ class FloatingAssistantService : Service() {
         removeBanner()
         handler.removeCallbacks(captureTimeout)
         captureBusy = false
+        clearSaveStatus()
         panelMessage = message
         if (floatingView == null) addFloatingButton()
         removePanel()
         showPanel()
     }
 
+    private fun clearSaveStatus() {
+        pendingRetryScan = null
+        saveStatusMessage = null
+        saveStatusError = false
+        isSavingRetry = false
+        updateSaveStatusViews()
+    }
+
+    private fun updateSaveStatusViews() {
+        saveStatusText?.let { tv ->
+            val msg = saveStatusMessage
+            tv.text = msg ?: ""
+            tv.setTextColor(if (saveStatusError) AndroidColor.parseColor("#B45309") else deepTeal)
+            tv.visibility = if (msg != null) View.VISIBLE else View.GONE
+        }
+        retrySaveButton?.visibility =
+            if (saveStatusError && pendingRetryScan != null && !isSavingRetry) View.VISIBLE else View.GONE
+    }
+
+    private fun retryPendingSave() {
+        val pending = pendingRetryScan ?: return
+        if (isSavingRetry) return
+        isSavingRetry = true
+        saveStatusMessage = "Saving to History…"
+        saveStatusError = false
+        updateSaveStatusViews()
+        Thread {
+            val saveResult = runBlocking {
+                ScanHistoryRepository.getInstance(applicationContext).saveScan(pending)
+            }
+            handler.post {
+                isSavingRetry = false
+                if (saveResult.isSuccess) {
+                    pendingRetryScan = null
+                    saveStatusMessage = "Saved to History"
+                    saveStatusError = false
+                } else {
+                    pendingRetryScan = pending
+                    saveStatusMessage = "Could not save to History"
+                    saveStatusError = true
+                }
+                if (panelView != null) updateSaveStatusViews()
+            }
+        }.start()
+    }
+
     private fun analyseCapturedText(text: String) {
         handler.removeCallbacks(captureTimeout)
         captureBusy = false
+        clearSaveStatus()
+        val retailerForScan = captureRetailer
         panelMessage = "Read ${text.length} characters, analysing…"
         if (floatingView == null) addFloatingButton()
         removePanel()
         showPanel()
         Thread {
             val result = BackendClient.analyzeText(text)
-            handler.post {
-                if (panelView == null) return@post
-                setPanelMessage(
-                    result.fold(
-                        onSuccess = { r ->
-                            "${r.detectedTitle}\nGrade ${r.grade} · ${r.score}/10\n${r.explanation}"
-                        },
-                        onFailure = { e ->
-                            if (e is NoProductException) {
-                                "No single product found on this screen. Open a product page and try again."
-                            } else {
-                                "Couldn't reach backend: ${e.message}"
-                            }
+            if (result.isSuccess) {
+                val analysis = result.getOrThrow()
+                val pending = PendingScanSave.fromAnalysis(
+                    analysis = analysis,
+                    identity = ProductIdentity(retailer = retailerForScan)
+                )
+                val saveResult = if (pending != null) {
+                    runBlocking {
+                        ScanHistoryRepository.getInstance(applicationContext).saveScan(pending)
+                    }
+                } else {
+                    null
+                }
+                handler.post {
+                    if (saveResult == null) {
+                        pendingRetryScan = null
+                        saveStatusMessage = null
+                        saveStatusError = false
+                    } else if (saveResult.isSuccess) {
+                        pendingRetryScan = null
+                        saveStatusMessage = "Saved to History"
+                        saveStatusError = false
+                    } else {
+                        pendingRetryScan = pending
+                        saveStatusMessage = "Could not save to History"
+                        saveStatusError = true
+                    }
+                    if (panelView == null) return@post
+                    setPanelMessage(
+                        "${analysis.detectedTitle}\nGrade ${analysis.grade} · ${analysis.score}/10\n${analysis.explanation}"
+                    )
+                    updateSaveStatusViews()
+                }
+            } else {
+                val err = result.exceptionOrNull()
+                handler.post {
+                    clearSaveStatus()
+                    if (panelView == null) return@post
+                    setPanelMessage(
+                        if (err is NoProductException) {
+                            "No single product found on this screen. Open a product page and try again."
+                        } else {
+                            "Couldn't reach backend: ${err?.message}"
                         }
                     )
-                )
+                }
             }
         }.start()
     }
@@ -590,6 +732,7 @@ class FloatingAssistantService : Service() {
     private fun findBestOnScreen(lines: List<String>, boxes: IntArray) {
         handler.removeCallbacks(captureTimeout)
         captureBusy = false
+        clearSaveStatus()
         panelMessage = "Comparing the products on this screen…"
         if (floatingView == null) addFloatingButton()
         removePanel()
@@ -645,7 +788,7 @@ class FloatingAssistantService : Service() {
         showHighlight(Rect(left, top, right, bottom), "Greenest pick · ${best.grade} ${best.score}")
     }
 
-    private fun showHighlight(rect: Rect, label: String) {
+        private fun showHighlight(rect: Rect, label: String, autoHide: Boolean = true) {
         removeHighlight()
         val pad = dpToPx(8)
         val chipH = dpToPx(26)
@@ -701,7 +844,7 @@ class FloatingAssistantService : Service() {
         highlightView = box
         windowManager.addView(box, params)
         handler.removeCallbacks(clearHighlight)
-        handler.postDelayed(clearHighlight, 12_000)   // the highlight does not follow scrolling
+        if (autoHide) handler.postDelayed(clearHighlight, 12_000)
     }
 
     private fun removeHighlight() {
@@ -713,14 +856,21 @@ class FloatingAssistantService : Service() {
     }
         // ── Scroll session UI ─────────────────────────────────────────
 
-    private fun showBanner(count: Int) {
+        private fun showBanner(count: Int) {
         val text = when {
             count == 0 -> "Scroll through the results (2–3 swipes), then tap Done"
             count >= 5 -> "$count screens read — tap Done"
             else -> "$count screen${if (count == 1) "" else "s"} read — keep scrolling, then tap Done"
         }
-        bannerText?.let {
-            it.text = text
+        showBannerRow(text, "Done") { finishScrolling() }
+    }
+
+    private fun showBannerRow(text: String, buttonLabel: String, onClick: () -> Unit) {
+        val existing = bannerText
+        if (existing != null) {
+            existing.text = text
+            bannerButton?.text = buttonLabel
+            bannerButton?.setOnClickListener { onClick() }
             return
         }
         val row = android.widget.LinearLayout(this).apply {
@@ -740,8 +890,8 @@ class FloatingAssistantService : Service() {
                 0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
         }
-        val done = TextView(this).apply {
-            this.text = "Done"
+        val button = TextView(this).apply {
+            this.text = buttonLabel
             textSize = 14f
             setTextColor(deepTeal)
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -750,10 +900,10 @@ class FloatingAssistantService : Service() {
                 cornerRadius = dpToPx(14).toFloat()
                 setColor(richMint)
             }
-            setOnClickListener { finishScrolling() }
+            setOnClickListener { onClick() }
         }
         row.addView(label)
-        row.addView(done)
+        row.addView(button)
         val params = WindowManager.LayoutParams(
             resources.displayMetrics.widthPixels - dpToPx(24),
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -768,6 +918,7 @@ class FloatingAssistantService : Service() {
         }
         bannerView = row
         bannerText = label
+        bannerButton = button
         windowManager.addView(row, params)
     }
 
@@ -777,6 +928,7 @@ class FloatingAssistantService : Service() {
         }
         bannerView = null
         bannerText = null
+        bannerButton = null
     }
 
     private fun finishScrolling() {
@@ -791,6 +943,7 @@ class FloatingAssistantService : Service() {
         removeBanner()
         handler.removeCallbacks(captureTimeout)
         captureBusy = false
+        clearSaveStatus()
         pendingScreens = screens
         panelMessage = "Comparing the products you scrolled past…"
         if (floatingView == null) addFloatingButton()
@@ -803,16 +956,10 @@ class FloatingAssistantService : Service() {
                 result.fold(
                     onSuccess = { ranked ->
                         pendingScreens = null
-                        val best = ranked.firstOrNull() ?: return@fold
-                        val top = ranked.take(3).mapIndexed { i, p ->
-                            "${i + 1}. ${p.title} (${p.grade} ${p.score})"
-                        }.joinToString("\n")
-                        setPanelMessage(
-                            "Greenest of ${ranked.size} products:\n$top\n\n" +
-                                "The winner was on screen ${best.screen} of ${screens.size}. Scroll back to find it."
-                        )
+                        startTrackingBest(ranked)
                     },
                     onFailure = { e ->
+                    stopCaptureSession()
                         if (e is NoProductException || e is NotEnoughProductsException) pendingScreens = null
                         setPanelMessage(
                             when (e) {
@@ -829,6 +976,48 @@ class FloatingAssistantService : Service() {
             }
         }.start()
     }
+        private fun startTrackingBest(ranked: List<RankedProduct>) {
+        val best = ranked.firstOrNull() ?: return
+        val top = ranked.take(3).mapIndexed { i, p ->
+            "${i + 1}. ${p.title} (${p.grade} ${p.score})"
+        }.joinToString("\n")
+        panelMessage = "Greenest of ${ranked.size} products:\n$top"
+        trackLabel = "Greenest pick · ${best.grade} ${best.score}"
+        tracking = true
+        captureBusy = true          // keeps the button watcher out while we track
+        removePanel()
+        removeFloatingButton()      // their text would be read as part of the screen
+        showBannerRow("Greenest: ${best.title}\nScroll until you see it", "Stop") { endTracking() }
+        startService(
+            Intent(this, ScreenCaptureService::class.java)
+                .setAction(ScreenCaptureService.ACTION_TRACK)
+                .putExtra(ScreenCaptureService.EXTRA_SCREEN, best.screen)
+                .putExtra(ScreenCaptureService.EXTRA_LINE_IDS, best.lineIds.toIntArray())
+        )
+        handler.removeCallbacks(trackTimeout)
+        handler.postDelayed(trackTimeout, 65_000)
+    }
+
+    private fun endTracking(fromService: Boolean = false) {
+        if (!tracking) return
+        tracking = false
+        handler.removeCallbacks(trackTimeout)
+        if (!fromService) stopCaptureSession()
+        removeBanner()
+        removeHighlight()
+        captureBusy = false
+        if (floatingView == null) addFloatingButton()
+        removePanel()
+        showPanel()
+    }
+
+    private fun stopCaptureSession() {
+        startService(
+            Intent(this, ScreenCaptureService::class.java)
+                .setAction(ScreenCaptureService.ACTION_STOP_TRACK)
+        )
+    }
+
 
     private fun removePanel() {
         panelView?.let {
@@ -837,6 +1026,8 @@ class FloatingAssistantService : Service() {
         }
         isPanelVisible = false
         resultText = null
+        saveStatusText = null
+        retrySaveButton = null
     }
 
     // ─────────────────────────────────────────────────────────────────

@@ -13,19 +13,21 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.greenchoice.app.model.ProductItem
+import com.greenchoice.app.data.ScanHistoryRepository
 import com.greenchoice.app.ui.navigation.NavTab
 import com.greenchoice.app.ui.screens.AskScreen
+import com.greenchoice.app.ui.screens.HistoryScreen
 import com.greenchoice.app.ui.screens.HomeScreen
-import com.greenchoice.app.ui.screens.ImpactScreen
 import com.greenchoice.app.ui.screens.ProductDetailScreen
 import com.greenchoice.app.ui.screens.SettingsScreen
 import com.greenchoice.app.ui.theme.BorderColor
@@ -37,23 +39,28 @@ import com.greenchoice.app.ui.theme.RichMintTint
 
 @Composable
 fun MainApp() {
-    var currentTab by remember { mutableStateOf(NavTab.HOME) }
-    var selectedProduct by remember { mutableStateOf<ProductItem?>(null) }
+    val context = LocalContext.current
+    val repository = remember { ScanHistoryRepository.getInstance(context) }
+    val allScans by repository.observeAllScans().collectAsState(initial = emptyList())
 
-    // Back handling: If viewing product detail, go back to main screen.
+    var currentTab by remember { mutableStateOf(NavTab.HOME) }
+    var selectedScanId by remember { mutableStateOf<Long?>(null) }
+
+    // Back handling: If viewing saved scan detail, go back to previous tab.
     // If on another tab, return to Home.
-    BackHandler(enabled = selectedProduct != null || currentTab != NavTab.HOME) {
-        if (selectedProduct != null) {
-            selectedProduct = null
+    BackHandler(enabled = selectedScanId != null || currentTab != NavTab.HOME) {
+        if (selectedScanId != null) {
+            selectedScanId = null
         } else if (currentTab != NavTab.HOME) {
             currentTab = NavTab.HOME
         }
     }
 
-    if (selectedProduct != null) {
+    if (selectedScanId != null) {
         ProductDetailScreen(
-            product = selectedProduct!!,
-            onBack = { selectedProduct = null }
+            scanId = selectedScanId!!,
+            repository = repository,
+            onBack = { selectedScanId = null }
         )
     } else {
         Scaffold(
@@ -73,15 +80,17 @@ fun MainApp() {
             ) {
                 when (currentTab) {
                     NavTab.HOME -> HomeScreen(
+                        recentScans = allScans.take(3),
                         onNavigateToAsk = { currentTab = NavTab.ASK },
-                        onNavigateToImpact = { currentTab = NavTab.IMPACT },
-                        onProductClick = { product -> selectedProduct = product }
+                        onNavigateToHistory = { currentTab = NavTab.HISTORY },
+                        onScanClick = { scanId -> selectedScanId = scanId }
                     )
                     NavTab.ASK -> AskScreen()
-                    NavTab.IMPACT -> ImpactScreen(
-                        onProductClick = { product -> selectedProduct = product }
+                    NavTab.HISTORY -> HistoryScreen(
+                        scans = allScans,
+                        onScanClick = { scanId -> selectedScanId = scanId }
                     )
-                    NavTab.SETTINGS -> SettingsScreen()
+                    NavTab.SETTINGS -> SettingsScreen(savedScanCount = allScans.size)
                 }
             }
         }

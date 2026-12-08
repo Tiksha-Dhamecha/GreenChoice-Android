@@ -43,6 +43,10 @@ class ScreenCaptureService : Service() {
         const val MODE_SCROLL = "scroll"
         const val ACTION_FINISH_SCROLL = "com.greenchoice.app.FINISH_SCROLL"
         private const val MAX_SCREENS = 5
+        const val ACTION_TRACK = "com.greenchoice.app.TRACK"
+        const val ACTION_STOP_TRACK = "com.greenchoice.app.STOP_TRACK"
+        const val EXTRA_SCREEN = "screen"
+        const val EXTRA_LINE_IDS = "line_ids"
 
         fun start(context: Context, resultCode: Int, data: Intent, mode: String = MODE_ONE_SHOT) {
             context.startForegroundService(
@@ -69,12 +73,21 @@ class ScreenCaptureService : Service() {
     private var finishRetried = false
     private var scrollStartedAt = 0L
     private var lastKeyAt = 0L
+        // Live highlight state
+    private var tracking = false
+    private var targets: List<String> = emptyList()
+    private var anchorKey = ""
+    private var otherKeys: List<String> = emptyList()
+    private var highlighted = false
+    private var lastRect: IntArray? = null
+    private var lastHighlightAt = 0L
+    private var moving = 0
     private val screenLines = ArrayList<ArrayList<String>>()
     private val screenBoxes = ArrayList<IntArray>()
     private val seenKeys = HashSet<String>()
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (!scrolling) return
+            if (!scrolling && !tracking) return
             pollFrame()
             handler.postDelayed(this, 400)
         }
@@ -82,9 +95,22 @@ class ScreenCaptureService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_FINISH_SCROLL) {
-            if (scrolling) finishScroll() else stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_FINISH_SCROLL -> {
+                if (scrolling) finishScroll() else if (!tracking) stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TRACK -> {
+                startTracking(
+                    intent?.getIntExtra(EXTRA_SCREEN, 0) ?: 0,
+                    intent?.getIntArrayExtra(EXTRA_LINE_IDS) ?: IntArray(0)
+                )
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_TRACK -> {
+                stopTracking(false)
+                return START_NOT_STICKY
+            }
         }
         try {
             startAsForeground()
@@ -286,7 +312,7 @@ class ScreenCaptureService : Service() {
             // If the user stops sharing from the status bar, finish with what we have
             mp.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
-                    handler.post { if (scrolling) finishScroll() }
+                    handler.post { if (scrolling) finishScroll() else if (tracking) stopTracking(true) }
                 }
             }, handler)
 
@@ -311,7 +337,7 @@ class ScreenCaptureService : Service() {
     }
 
     /** Runs every 400 ms. "No new frame for ~1 second" means the screen has settled. */
-    private fun pollFrame() {
+        private fun pollFrame() {
         val r = reader ?: return
         val image = try { r.acquireLatestImage() } catch (e: Exception) { null }
         if (image != null) {
@@ -319,19 +345,31 @@ class ScreenCaptureService : Service() {
             held = image
             quiet = 0
             pending = true
+            moving++
         } else {
             quiet++
+            moving = 0
         }
         val now = SystemClock.uptimeMillis()
-        if (now - scrollStartedAt < 900) return   // overlays are still disappearing
+        // The user is scrolling again: the box would be in the wrong place
+        if (tracking && highlighted && moving >= 3 && now - lastHighlightAt > 1500) {
+            highlighted = false
+            sendToOverlay(FloatingAssistantService.ACTION_HIGHLIGHT_CLEAR)
+        }
+        if (now - scrollStartedAt < 900) return
         val settled = pending && quiet >= 2
         val stale = pending && now - lastKeyAt > 2500   // fallback for screens that never settle
-        if ((settled || stale) && !ocrBusy && screenLines.size < MAX_SCREENS) {
-            val frame = held ?: return
-            val bitmap = toBitmap(frame)
+        if (!(settled || stale) || ocrBusy) return
+        if (scrolling && screenLines.size < MAX_SCREENS) {
+            val bitmap = toBitmap(held ?: return)
             pending = false
             lastKeyAt = now
             if (!looksBlank(bitmap)) readScreen(bitmap)
+        } else if (!scrolling && tracking && targets.isNotEmpty()) {
+            val bitmap = toBitmap(held ?: return)
+            pending = false
+            lastKeyAt = now
+            if (!looksBlank(bitmap)) trackFrame(bitmap)
         }
     }
 
@@ -374,20 +412,127 @@ class ScreenCaptureService : Service() {
             return
         }
         scrolling = false
-        handler.removeCallbacks(pollRunnable)
-        releaseCapture()
         if (screenLines.isEmpty()) {
+            handler.removeCallbacks(pollRunnable)
+            releaseCapture()
             sendFailure("I couldn't read any screens. Scroll a little and try again.")
-        } else {
-            sendToOverlay(FloatingAssistantService.ACTION_SCROLL_DONE) { out ->
-                out.putExtra(FloatingAssistantService.EXTRA_COUNT, screenLines.size)
-                screenLines.forEachIndexed { n, lines ->
-                    out.putStringArrayListExtra("lines_$n", lines)
-                    out.putExtra("boxes_$n", screenBoxes[n])
-                }
+            end()
+            return
+        }
+        // Keep capturing so the winner can be highlighted when it scrolls into view
+        tracking = true
+        handler.postDelayed({ if (tracking) stopTracking(true) }, 120_000)   // safety net
+        sendToOverlay(FloatingAssistantService.ACTION_SCROLL_DONE) { out ->
+            out.putExtra(FloatingAssistantService.EXTRA_COUNT, screenLines.size)
+            screenLines.forEachIndexed { n, lines ->
+                out.putStringArrayListExtra("lines_$n", lines)
+                out.putExtra("boxes_$n", screenBoxes[n])
             }
         }
+    }
+        // ── Live highlight ────────────────────────────────────────────
+
+    private fun normalise(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun similar(a: String, b: String): Boolean {
+        if (a == b) return true
+        val shortLen = minOf(a.length, b.length)
+        if (shortLen >= 10 && (a.contains(b) || b.contains(a))) return true
+        if (shortLen < 8 || maxOf(a.length, b.length) > 160) return false
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                cur[j] = minOf(
+                    prev[j] + 1, cur[j - 1] + 1,
+                    prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+                )
+            }
+            prev = cur
+        }
+        return prev[b.length] <= maxOf(a.length, b.length) * 0.15
+    }
+
+    private fun moved(r: IntArray): Boolean {
+        val o = lastRect ?: return true
+        return (0..3).any { Math.abs(r[it] - o[it]) > 24 }
+    }
+
+    /** `screen` is 1-based, as returned by the backend; lineIds are ids on that screen. */
+    private fun startTracking(screen: Int, lineIds: IntArray) {
+        val lines = screenLines.getOrNull(screen - 1)
+        val texts = lineIds.toList().mapNotNull { lines?.getOrNull(it) }
+            .map { normalise(it) }.filter { it.length >= 8 }
+        if (texts.isEmpty()) {
+            stopTracking(true)
+            return
+        }
+        anchorKey = texts.maxByOrNull { it.length }!!
+        otherKeys = texts.filter { it != anchorKey }
+        targets = texts
+        tracking = true
+        pending = false
+        highlighted = false
+        lastKeyAt = SystemClock.uptimeMillis()
+    }
+
+    private fun stopTracking(notify: Boolean) {
+        tracking = false
+        targets = emptyList()
+        handler.removeCallbacks(pollRunnable)
+        if (notify) sendToOverlay(FloatingAssistantService.ACTION_TRACK_ENDED)
+        releaseCapture()
         end()
+    }
+
+    private fun trackFrame(bitmap: Bitmap) {
+        ocrBusy = true
+        val density = resources.displayMetrics.density
+        val bannerTop = bitmap.height - (80 * density).toInt()
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            .process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener { result ->
+                val visible = result.textBlocks.flatMap { it.lines }
+                    .filter { it.boundingBox != null && it.boundingBox!!.bottom <= bannerTop }
+                val anchor = visible.firstOrNull { similar(normalise(it.text), anchorKey) }
+                if (tracking) {
+                    if (anchor != null) {
+                        val ab = anchor.boundingBox!!
+                        var left = ab.left
+                        var top = ab.top
+                        var right = ab.right
+                        var bottom = ab.bottom
+                        for (l in visible) {
+                            if (l === anchor) continue
+                            val b = l.boundingBox!!
+                            val key = normalise(l.text)
+                            val near = Math.abs(b.centerY() - ab.centerY()) < 150 * density &&
+                                Math.abs(b.left - ab.left) < 120 * density
+                            if (near && key.length >= 8 && otherKeys.any { similar(key, it) }) {
+                                left = minOf(left, b.left)
+                                top = minOf(top, b.top)
+                                right = maxOf(right, b.right)
+                                bottom = maxOf(bottom, b.bottom)
+                            }
+                        }
+                        val rect = intArrayOf(left, top, right, bottom)
+                        if (!highlighted || moved(rect)) {
+                            highlighted = true
+                            lastRect = rect
+                            lastHighlightAt = SystemClock.uptimeMillis()
+                            sendToOverlay(FloatingAssistantService.ACTION_HIGHLIGHT) {
+                                it.putExtra(FloatingAssistantService.EXTRA_RECT, rect)
+                            }
+                        }
+                    } else if (highlighted) {
+                        highlighted = false
+                        sendToOverlay(FloatingAssistantService.ACTION_HIGHLIGHT_CLEAR)
+                    }
+                }
+                ocrBusy = false
+            }
+            .addOnFailureListener { ocrBusy = false }
     }
     private fun releaseCapture() {
         held?.close(); held = null
