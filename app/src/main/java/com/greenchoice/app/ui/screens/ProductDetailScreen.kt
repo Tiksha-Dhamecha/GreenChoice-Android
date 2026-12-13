@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -64,6 +65,7 @@ import kotlinx.coroutines.withContext
 fun ProductDetailScreen(
     scanId: Long,
     repository: ScanHistoryRepository,
+    onAskAboutProduct: (Long) -> Unit,
     onBack: () -> Unit
 ) {
     var isLoading by remember(scanId) { mutableStateOf(true) }
@@ -375,22 +377,40 @@ fun ProductDetailScreen(
                 }
             }
 
-            // 6. Remove from history button
+            // 6. Ask about this product & Remove from history buttons
             item {
-                OutlinedButton(
-                    onClick = { showRemoveConfirm = true },
-                    enabled = !isDeleting,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFFB91C1C)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB91C1C))
-                ) {
-                    Text(
-                        text = if (isDeleting) "Removing…" else "Remove from history",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { onAskAboutProduct(scanId) },
+                        enabled = !isDeleting,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DeepTeal)
+                    ) {
+                        Text(
+                            text = "Ask about this product",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = Color.White,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { showRemoveConfirm = true },
+                        enabled = !isDeleting,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, Color(0xFFB91C1C)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB91C1C))
+                    ) {
+                        Text(
+                            text = if (isDeleting) "Removing…" else "Remove from history",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
                 }
             }
         }

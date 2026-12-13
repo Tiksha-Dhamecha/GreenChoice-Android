@@ -468,7 +468,7 @@ class FloatingAssistantService : Service() {
         listOf(
             "analyse" to "\uD83D\uDD0D  Analyse this product",
             "why" to "\uD83C\uDF3F  Why this grade?",
-            "find" to "♻\uFE0F\uDF3F  Find sustainable product",
+            "find" to "♻\uFE0F  Find sustainable product",
         ).forEach { (key, label) ->
             val btn = TextView(ctx).apply {
                 text = label

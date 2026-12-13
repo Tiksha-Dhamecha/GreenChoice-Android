@@ -24,30 +24,27 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.greenchoice.app.model.ChatMessage
 import com.greenchoice.app.model.MockData
 import com.greenchoice.app.ui.theme.BorderColor
 import com.greenchoice.app.ui.theme.DarkText
@@ -57,59 +54,31 @@ import com.greenchoice.app.ui.theme.DustyBlueTint
 import com.greenchoice.app.ui.theme.IceBlue
 import com.greenchoice.app.ui.theme.PureWhite
 import com.greenchoice.app.ui.theme.RichMint
+import com.greenchoice.app.ui.theme.RichMintText
 import com.greenchoice.app.ui.theme.RichMintTint
 import com.greenchoice.app.ui.theme.SecondaryText
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.greenchoice.app.util.ScanFormatters
+
+private val PRODUCT_SUGGESTED_QUESTIONS = listOf(
+    "Why this grade?",
+    "Which materials were identified?",
+    "What details are missing?"
+)
 
 @Composable
-fun AskScreen() {
-    var inputText by remember { mutableStateOf("") }
-    var isAiTyping by remember { mutableStateOf(false) }
+fun AskScreen(viewModel: AskChatViewModel) {
+    val state by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
 
-    val messages = remember {
-        mutableStateListOf(
-            ChatMessage(
-                id = "m0",
-                text = "Welcome to GreenChoice AI! Ask me anything about materials, product recyclability, carbon footprints, or greener swaps.",
-                isFromUser = false,
-                timestamp = "Just now"
-            )
-        )
+    val suggestions = if (state.selectedProduct != null) {
+        PRODUCT_SUGGESTED_QUESTIONS
+    } else {
+        MockData.suggestedQuestions
     }
 
-    fun sendUserMessage(text: String) {
-        if (text.isBlank()) return
-        val userMsg = ChatMessage(
-            id = System.currentTimeMillis().toString(),
-            text = text,
-            isFromUser = true,
-            timestamp = "Just now"
-        )
-        messages.add(userMsg)
-        inputText = ""
-        isAiTyping = true
-
-        coroutineScope.launch {
-            delay(1200) // Simulate AI reasoning time
-            val aiResponse = generateDemoResponse(text)
-            messages.add(
-                ChatMessage(
-                    id = (System.currentTimeMillis() + 1).toString(),
-                    text = aiResponse,
-                    isFromUser = false,
-                    timestamp = "Just now"
-                )
-            )
-            isAiTyping = false
-            listState.animateScrollToItem(messages.size)
-        }
-    }
-
-    LaunchedEffect(messages.size) {
-        listState.animateScrollToItem(messages.size)
+    LaunchedEffect(state.messages.size, state.isSending, state.errorMessage) {
+        val targetIndex = (state.messages.size + 2).coerceAtLeast(0)
+        listState.animateScrollToItem(targetIndex)
     }
 
     Column(
@@ -123,34 +92,161 @@ fun AskScreen() {
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DeepTeal),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Text(text = "✨", fontSize = 18.sp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DeepTeal),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "✨", fontSize = 18.sp)
+                }
+                Column {
+                    Text(
+                        text = "Ask GreenChoice",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DeepTeal,
+                        letterSpacing = (-0.5).sp
+                    )
+                    Text(
+                        text = "Your personal sustainable shopping advisor",
+                        fontSize = 12.sp,
+                        color = SecondaryText
+                    )
+                }
             }
-            Column {
-                Text(
-                    text = "Ask GreenChoice",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DeepTeal,
-                    letterSpacing = (-0.5).sp
-                )
-                Text(
-                    text = "Your personal sustainable shopping advisor",
-                    fontSize = 12.sp,
-                    color = SecondaryText
-                )
+
+            if (state.messages.isNotEmpty() || state.errorMessage != null || state.isSending) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PureWhite)
+                        .border(BorderStroke(1.dp, BorderColor), RoundedCornerShape(12.dp))
+                        .clickable { viewModel.clearChat() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Clear chat",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DeepTeal
+                    )
+                }
             }
         }
 
-        // 2. Chat messages and welcome section
+        // 2. Selected product context card OR unavailable product banner
+        state.selectedProduct?.let { product ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 8.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                border = BorderStroke(1.dp, DeepTeal.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = product.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (!product.grade.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(RichMint)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = ScanFormatters.formatGradeBadge(product.grade),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = RichMintText
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Saved product details are included when you send a question.",
+                            fontSize = 11.sp,
+                            color = SecondaryText
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DustyBlueTint)
+                            .clickable { viewModel.removeProduct() }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "Remove",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DeepTeal
+                        )
+                    }
+                }
+            }
+        }
+
+        state.unavailableNotice?.let { notice ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 8.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = DustyBlueTint),
+                border = BorderStroke(1.dp, BorderColor)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = notice,
+                        fontSize = 12.sp,
+                        color = DarkText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { viewModel.dismissUnavailableNotice() }) {
+                        Text(text = "Dismiss", fontSize = 11.sp, color = DeepTeal, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // 3. Chat messages and welcome section
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -158,9 +254,9 @@ fun AskScreen() {
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp)
         ) {
-            // Welcome Card
+            // Welcome Card (UI only; never included in /chat history)
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -183,7 +279,11 @@ fun AskScreen() {
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Ask me anything about sustainable shopping. I can help you discover greener alternatives and make better product choices.",
+                            text = if (state.selectedProduct != null) {
+                                "Ask about this scanned product's score, materials, or missing evidence."
+                            } else {
+                                "Ask me anything about sustainable shopping. I can help you discover greener alternatives and make better product choices."
+                            },
                             fontSize = 13.sp,
                             color = DarkText,
                             lineHeight = 18.sp
@@ -205,20 +305,22 @@ fun AskScreen() {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(MockData.suggestedQuestions) { question ->
+                        items(suggestions) { question ->
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(PureWhite)
                                     .border(BorderStroke(1.dp, BorderColor), RoundedCornerShape(14.dp))
-                                    .clickable { sendUserMessage(question) }
+                                    .clickable(enabled = !state.isSending) {
+                                        viewModel.sendMessage(question)
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     text = question,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = DeepTeal
+                                    color = if (state.isSending) SecondaryText else DeepTeal
                                 )
                             }
                         }
@@ -227,94 +329,169 @@ fun AskScreen() {
             }
 
             // Message Bubbles
-            items(messages, key = { it.id }) { msg ->
+            items(state.messages, key = { it.id }) { msg ->
                 ChatBubble(message = msg)
             }
 
-            // Typing Indicator
-            if (isAiTyping) {
+            // Typing & Slow Server Indicator
+            if (state.isSending) {
                 item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = DeepTeal,
-                            strokeWidth = 2.dp
-                        )
-                        Text(
-                            text = "GreenChoice AI is thinking...",
-                            fontSize = 12.sp,
-                            color = SecondaryText,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = DeepTeal,
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "GreenChoice AI is thinking...",
+                                fontSize = 12.sp,
+                                color = SecondaryText,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (state.isSlow) {
+                            Text(
+                                text = "GreenChoice is taking a little longer. The server may be waking up.",
+                                fontSize = 11.sp,
+                                color = SecondaryText
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Error banner + Retry
+            state.errorMessage?.let { errorText ->
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
+                        border = BorderStroke(1.dp, Color(0xFFFCA5A5))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = errorText,
+                                fontSize = 12.sp,
+                                color = Color(0xFF991B1B),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.pendingRetryRequest != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(DeepTeal)
+                                        .clickable(enabled = !state.isSending) {
+                                            viewModel.retryLastMessage()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Retry",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PureWhite
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 3. Message Input Area
+        // 4. Message Input Area + AI disclaimer
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             colors = CardDefaults.cardColors(containerColor = PureWhite),
             border = BorderStroke(1.dp, BorderColor)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = {
-                        Text(
-                            text = "Ask about packaging, ingredients, or swaps...",
-                            fontSize = 12.sp,
-                            color = SecondaryText
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = IceBlue,
-                        unfocusedContainerColor = IceBlue,
-                        disabledContainerColor = IceBlue,
-                        focusedBorderColor = DeepTeal,
-                        unfocusedBorderColor = BorderColor
-                    )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(if (inputText.isNotBlank()) DeepTeal else DustyBlue)
-                        .clickable(enabled = inputText.isNotBlank() && !isAiTyping) {
-                            sendUserMessage(inputText)
-                        },
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Send,
-                        contentDescription = "Send",
-                        tint = PureWhite,
-                        modifier = Modifier.size(18.dp)
+                    OutlinedTextField(
+                        value = state.inputText,
+                        onValueChange = { viewModel.onInputChanged(it) },
+                        placeholder = {
+                            Text(
+                                text = if (state.selectedProduct != null) {
+                                    "Ask about this product..."
+                                } else {
+                                    "Ask about packaging, ingredients, or swaps..."
+                                },
+                                fontSize = 12.sp,
+                                color = SecondaryText
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(18.dp),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color(0xFF172B2A),
+                            unfocusedTextColor = Color(0xFF172B2A),
+                            focusedContainerColor = IceBlue,
+                            unfocusedContainerColor = IceBlue,
+                            disabledContainerColor = IceBlue,
+                            focusedBorderColor = DeepTeal,
+                            unfocusedBorderColor = BorderColor
+                        )
                     )
+
+                    val canSend = state.inputText.isNotBlank() && !state.isSending
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) DeepTeal else DustyBlue)
+                            .clickable(enabled = canSend) {
+                                viewModel.sendMessage()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = PureWhite,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
+
+                Text(
+                    text = "AI can make mistakes. Check important product details.",
+                    fontSize = 10.sp,
+                    color = SecondaryText,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-fun ChatBubble(message: ChatMessage) {
+fun ChatBubble(message: AskChatMessage) {
     val isUser = message.isFromUser
 
     Row(
@@ -358,27 +535,6 @@ fun ChatBubble(message: ChatMessage) {
                 color = if (isUser) PureWhite else DarkText,
                 lineHeight = 18.sp
             )
-        }
-    }
-}
-
-private fun generateDemoResponse(prompt: String): String {
-    val lower = prompt.lowercase()
-    return when {
-        lower.contains("sustainable") || lower.contains("eco-score") -> {
-            "An eco-score takes into account lifecycle carbon footprint, water use, raw material sustainability, and end-of-life biodegradability. Products scoring Grade A+ typically avoid single-use plastics and have zero-emission distribution."
-        }
-        lower.contains("plastic") || lower.contains("reduce") -> {
-            "Top tips for reducing plastic: 1) Swap to solid shampoo and body bars, 2) Use ultra-concentrated dissolvable detergent sheets, 3) Switch to compostable bamboo toothbrushes, and 4) Carry reusable organic cotton mesh bags."
-        }
-        lower.contains("alternative") || lower.contains("swap") -> {
-            "For laundry, switching from bulky liquid jugs to dissolvable eco-sheets cuts shipping emissions by 80%. For personal care, solid bars eliminate up to 3 plastic bottles per unit!"
-        }
-        lower.contains("material") -> {
-            "Fast-growing renewable materials like MOSO bamboo, unbleached kraft paper, and post-consumer recycled glass offer the lowest ecological impact. Avoid mixed multi-layer plastic packaging as it cannot be mechanically recycled."
-        }
-        else -> {
-            "That's a thoughtful sustainability question! GreenChoice analyzes materials, packaging recyclability, and production emissions. Our recommendation is to prioritize certified biodegradable components and concentrated solid formulas to minimize shipping emissions."
         }
     }
 }

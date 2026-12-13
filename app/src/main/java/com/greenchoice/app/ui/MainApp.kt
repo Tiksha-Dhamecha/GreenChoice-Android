@@ -1,5 +1,6 @@
 package com.greenchoice.app.ui
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,14 +18,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
 import com.greenchoice.app.data.ScanHistoryRepository
 import com.greenchoice.app.ui.navigation.NavTab
+import com.greenchoice.app.ui.screens.AskChatViewModel
 import com.greenchoice.app.ui.screens.AskScreen
 import com.greenchoice.app.ui.screens.HistoryScreen
 import com.greenchoice.app.ui.screens.HomeScreen
@@ -40,11 +44,15 @@ import com.greenchoice.app.ui.theme.RichMintTint
 @Composable
 fun MainApp() {
     val context = LocalContext.current
+    val activity = context as ComponentActivity
     val repository = remember { ScanHistoryRepository.getInstance(context) }
+    val askViewModel = remember(activity, repository) {
+        ViewModelProvider(activity, AskChatViewModel.factory(repository))[AskChatViewModel::class.java]
+    }
     val allScans by repository.observeAllScans().collectAsState(initial = emptyList())
 
-    var currentTab by remember { mutableStateOf(NavTab.HOME) }
-    var selectedScanId by remember { mutableStateOf<Long?>(null) }
+    var currentTab by rememberSaveable { mutableStateOf(NavTab.HOME) }
+    var selectedScanId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     // Back handling: If viewing saved scan detail, go back to previous tab.
     // If on another tab, return to Home.
@@ -60,6 +68,11 @@ fun MainApp() {
         ProductDetailScreen(
             scanId = selectedScanId!!,
             repository = repository,
+            onAskAboutProduct = { scanId ->
+                selectedScanId = null
+                askViewModel.selectSavedProduct(scanId)
+                currentTab = NavTab.ASK
+            },
             onBack = { selectedScanId = null }
         )
     } else {
@@ -85,7 +98,7 @@ fun MainApp() {
                         onNavigateToHistory = { currentTab = NavTab.HISTORY },
                         onScanClick = { scanId -> selectedScanId = scanId }
                     )
-                    NavTab.ASK -> AskScreen()
+                    NavTab.ASK -> AskScreen(viewModel = askViewModel)
                     NavTab.HISTORY -> HistoryScreen(
                         scans = allScans,
                         onScanClick = { scanId -> selectedScanId = scanId }
