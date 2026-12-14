@@ -200,7 +200,7 @@ class FloatingAssistantService : Service() {
                 }
             }
             ACTION_CAPTURE_FAILED -> endCapture(intent?.getStringExtra(EXTRA_ERROR) ?: "Capture failed")
-            ACTION_SCROLL_PROGRESS -> showBanner(intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0)
+            ACTION_SCROLL_PROGRESS -> if (captureBusy && !tracking) showBanner(intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0)
             ACTION_SCROLL_DONE -> {
                 val count = intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0
                 val screens = (0 until count).map { n ->
@@ -1009,7 +1009,7 @@ class FloatingAssistantService : Service() {
             Intent(this, ScreenCaptureService::class.java)
                 .setAction(ScreenCaptureService.ACTION_TRACK)
                 .putExtra(ScreenCaptureService.EXTRA_SCREEN, best.screen)
-                .putExtra(ScreenCaptureService.EXTRA_LINE_IDS, best.lineIds.toIntArray())
+                .putExtra(ScreenCaptureService.EXTRA_TITLE, best.title)
         )
         handler.removeCallbacks(trackTimeout)
         handler.postDelayed(trackTimeout, 65_000)

@@ -1,37 +1,24 @@
 # 🌿 GreenChoice – AI-Powered Sustainable Shopping Assistant
 
-<p align="center">
-  <img src="preview/assets/banner.png" alt="GreenChoice Banner" width="100%" />
-</p>
-
-> **GreenChoice** helps you shop consciously — scan products, discover greener alternatives, track your carbon impact, and get instant AI sustainability insights while browsing your favourite shopping apps.
+> **GreenChoice** helps you shop consciously — inspect products right inside shopping apps via an on-screen floating assistant or Android Share, compare sustainable options on screen, chat with GreenChoice AI, and revisit your saved scans offline.
 
 ---
 
 ## ✨ Features
 
-| Feature | Status |
-|---|---|
-| 🏠 **Home screen** – Eco-Tech Rich dashboard with AI swap recommendations | ✅ Done |
-| ✨ **Ask GreenChoice** – AI chat interface for sustainability advice | ✅ Done |
-| 📊 **Impact dashboard** – Monthly CO₂ saved, bar charts, achievements | ✅ Done |
-| ⚙️ **Settings** – Profile, preferences, notification toggles | ✅ Done |
-| 🔍 **Product Details** – Per-product sustainability deep-dive | ✅ Done |
-| 🌿 **Floating Shopping Assistant** – Draggable overlay over Amazon / Flipkart / Myntra | ✅ Done |
-| 🤖 **AI backend integration** | 🔜 Planned |
-| 📸 **Screen-capture product analysis** (MediaProjection, explicit consent only) | 🔜 Planned |
+| Feature | Status | Details |
+|---|---|---|
+| 🏠 **Home** | ✅ Implemented | Quick actions (`Ask GreenChoice`, `Scan History`), Floating Assistant activation & permission status, and `Recent scans` (latest 3 saved scans) |
+| ✨ **Ask GreenChoice** | ✅ Implemented | Multi-turn sustainability chat via `POST /chat` (general Ask and saved-product `"Ask about this product"` context), slow-server notice, cancellation, and retry |
+| 🕒 **History** | ✅ Implemented | Offline Room-backed history (`Home · Ask · History · Settings`), newest first, with retailer & grade badges |
+| 🔍 **Product Details** | ✅ Implemented | Local Room lookup by scan ID: score out of 10, grade, materials (`"Material not identified."` fallback), explanation, metadata, `"Ask about this product"`, and `"Remove from history"` |
+| ⚙️ **Settings** | ✅ Implemented | Floating Assistant toggle & permission row, `"Clear scan history"` confirmation, profile & preference controls |
+| 🌿 **Floating Shopping Assistant** | ✅ Implemented | Draggable `TYPE_APPLICATION_OVERLAY` button over Amazon, Flipkart, Myntra, Meesho (and Chrome for testing) with optional Usage Access auto-visibility |
+| 📸 **On-Screen Capture & OCR** | ✅ Implemented | Explicit-consent `MediaProjection` capture + ML Kit on-device text recognition (`ScreenCaptureService` + `CaptureConsentActivity`) |
+| 🏆 **Multi-Product Screen Ranking** | ✅ Implemented | Scroll-based comparison (`BestOnScreenClient`) with live on-screen bounding-box highlight for the greenest pick |
+| 📤 **Android Share Analysis** | ✅ Implemented | `ShareReceiverActivity` handles `ACTION_SEND` (`text/plain`) product shares, analyses them, and saves identifiable results to Room |
 
----
-
-## 📱 Screenshots
-
-> _Screenshots and UI previews will be added after first physical device test._
-
-For a live browser preview of all five screens, open:
-
-```
-preview/index.html
-```
+> **Note:** Render deployment of the `/chat` Flask route and physical-device end-to-end testing remain separate verification steps; unit tests verify HTTP contracts and Room behaviour locally with mocked responses.
 
 ---
 
@@ -39,13 +26,17 @@ preview/index.html
 
 | Layer | Technology |
 |---|---|
-| Language | Kotlin 2.0.21 |
-| UI Framework | Jetpack Compose (Material 3) |
-| Build System | Gradle 8.11.1 (Kotlin DSL) |
-| Android SDK | compileSdk 36 · minSdk 26 · targetSdk 36 |
-| JDK | Java 17 |
-| Architecture | Stateful Composables + SharedPreferences (no ViewModel yet) |
-| Overlay | `WindowManager` · `TYPE_APPLICATION_OVERLAY` · Foreground Service |
+| **Language** | Kotlin `2.0.21` |
+| **UI Framework** | Jetpack Compose (`compose-bom 2024.10.01`, Material 3) |
+| **Local Storage** | AndroidX Room `2.6.1` (KSP `2.0.21-1.0.28`) |
+| **On-Device OCR** | Google ML Kit Text Recognition (`com.google.mlkit:text-recognition:16.0.1`) |
+| **Networking** | `HttpURLConnection` + `org.json` (`BackendClient`, `BestOnScreenClient`, `ChatClient`) |
+| **State & Lifecycle** | `AskChatViewModel` + `StateFlow` / `Flow` + `SharedPreferences` (`ServiceStateManager`) |
+| **Overlay & Capture** | `WindowManager` (`TYPE_APPLICATION_OVERLAY`), `MediaProjection`, Foreground Services |
+| **Build System** | Gradle `8.11.1` (AGP `8.8.2`, Kotlin DSL) |
+| **Android SDK** | `compileSdk 36` · `minSdk 26` · `targetSdk 36` · `buildToolsVersion 36.0.0` |
+| **JDK** | Java `17` |
+| **Unit Tests** | JUnit 4 · Robolectric `4.14.1` · AndroidX Test Core · `kotlinx-coroutines-test` |
 
 ---
 
@@ -54,46 +45,76 @@ preview/index.html
 ```
 GreenChoice-Android/
 ├── app/
-│   └── src/main/
-│       ├── AndroidManifest.xml
-│       ├── java/com/greenchoice/app/
-│       │   ├── MainActivity.kt
-│       │   ├── model/
-│       │   │   └── ProductItem.kt           # Data models + mock data
-│       │   ├── service/
-│       │   │   ├── FloatingAssistantService.kt  # Overlay foreground service
-│       │   │   └── ScreenCaptureService.kt      # Phase 6 stub
-│       │   ├── ui/
-│       │   │   ├── MainApp.kt               # Root composable + bottom nav
-│       │   │   ├── navigation/
-│       │   │   │   └── NavigationState.kt   # NavTab enum
-│       │   │   ├── screens/
-│       │   │   │   ├── HomeScreen.kt
-│       │   │   │   ├── AskScreen.kt
-│       │   │   │   ├── ImpactScreen.kt
-│       │   │   │   ├── SettingsScreen.kt
-│       │   │   │   └── ProductDetailScreen.kt
-│       │   │   └── theme/
-│       │   │       ├── Color.kt             # Eco Tech Rich palette
-│       │   │       └── Theme.kt             # Material 3 color scheme
-│       │   └── util/
-│       │       ├── NotificationHelper.kt
-│       │       ├── OverlayPermissionHelper.kt
-│       │       ├── ScreenCaptureManager.kt  # Phase 6 prep (stub)
-│       │       └── ServiceStateManager.kt
-│       └── res/
-│           └── values/
-│               ├── strings.xml
-│               └── themes.xml
-├── preview/
-│   └── index.html                           # Interactive 5-screen browser prototype
+│   ├── build.gradle.kts
+│   └── src/
+│       ├── debug/
+│       │   └── AndroidManifest.xml                  # Debug cleartext traffic flag
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── java/com/greenchoice/app/
+│       │   │   ├── MainActivity.kt
+│       │   │   ├── capture/
+│       │   │   │   ├── CaptureConsentActivity.kt    # System MediaProjection consent prompt
+│       │   │   │   └── ScreenCaptureService.kt      # One-shot / scroll capture + ML Kit OCR
+│       │   │   ├── data/
+│       │   │   │   ├── ProductIdentityExtractor.kt  # Retailer/URL/variant ID extraction
+│       │   │   │   ├── ScanConverters.kt            # Room TypeConverters (List<String>)
+│       │   │   │   ├── ScanHistoryDao.kt            # Room DAO queries & mutations
+│       │   │   │   ├── ScanHistoryDatabase.kt       # App-scoped Room singleton
+│       │   │   │   ├── ScanHistoryEntity.kt         # scan_history table entity
+│       │   │   │   └── ScanHistoryRepository.kt     # Transactional upsert, retry, delete
+│       │   │   ├── model/
+│       │   │   │   └── ProductItem.kt               # ChatMessage & suggested prompts
+│       │   │   ├── network/
+│       │   │   │   ├── BackendClient.kt             # POST /analyze and /analyze_text
+│       │   │   │   ├── BestOnScreenClient.kt        # POST /best_on_screen & /best_across_screens
+│       │   │   │   └── ChatClient.kt                # POST /chat with validation & error mapping
+│       │   │   ├── service/
+│       │   │   │   └── FloatingAssistantService.kt  # Overlay button, panel, highlights & save
+│       │   │   ├── share/
+│       │   │   │   └── ShareReceiverActivity.kt     # ACTION_SEND text/plain share receiver
+│       │   │   ├── ui/
+│       │   │   │   ├── MainApp.kt                   # Root scaffold, tabs & detail routing
+│       │   │   │   ├── components/
+│       │   │   │   │   └── SavedScanCard.kt         # Shared scan row & empty-history card
+│       │   │   │   ├── navigation/
+│       │   │   │   │   └── NavigationState.kt       # NavTab (HOME, ASK, HISTORY, SETTINGS)
+│       │   │   │   ├── screens/
+│       │   │   │   │   ├── AskChatViewModel.kt      # Chat session state, cancel & retry
+│       │   │   │   │   ├── AskScreen.kt             # General & saved-product AI chat UI
+│       │   │   │   │   ├── HistoryScreen.kt         # Offline saved scans list
+│       │   │   │   │   ├── HomeScreen.kt            # Assistant control, quick actions, recent 3
+│       │   │   │   │   ├── ProductDetailScreen.kt   # Saved scan details, Ask & Remove actions
+│       │   │   │   │   └── SettingsScreen.kt        # Assistant settings & Clear scan history
+│       │   │   │   └── theme/
+│       │   │   │       ├── Color.kt                 # Eco Tech Rich palette
+│       │   │   │       └── Theme.kt                 # Material 3 color scheme
+│       │   │   └── util/
+│       │   │       ├── NotificationHelper.kt        # Foreground assistant notification
+│       │   │       ├── OverlayPermissionHelper.kt   # SYSTEM_ALERT_WINDOW helpers
+│       │   │       ├── ScanFormatters.kt            # Score, grade & timestamp formatting
+│       │   │       └── ServiceStateManager.kt       # SharedPreferences assistant state
+│       │   └── res/
+│       │       └── values/
+│       │           ├── strings.xml
+│       │           └── themes.xml
+│       └── test/java/com/greenchoice/app/
+│           ├── data/
+│           │   ├── ProductIdentityExtractorTest.kt
+│           │   └── ScanHistoryRepositoryTest.kt
+│           ├── network/
+│           │   └── ChatClientTest.kt
+│           └── ui/screens/
+│               └── AskChatViewModelTest.kt
 ├── gradle/
-│   ├── libs.versions.toml                   # Version catalog
+│   ├── libs.versions.toml
 │   └── wrapper/
 │       └── gradle-wrapper.properties
-├── build.gradle.kts                         # Root build file
-├── settings.gradle.kts
-└── gradle.properties
+├── preview/
+│   └── index.html                                   # Static/interactive HTML UI prototype
+├── build.gradle.kts
+├── gradle.properties
+└── settings.gradle.kts
 ```
 
 ---
@@ -102,14 +123,16 @@ GreenChoice-Android/
 
 | Token | Hex | Usage |
 |---|---|---|
-| **Deep Teal** | `#285C52` | Primary brand, buttons, headings |
-| **Deep Teal Dark** | `#1E463E` | Gradient dark stop (impact card) |
+| **Deep Teal** | `#285C52` | Primary brand, buttons, headings, selected nav |
+| **Deep Teal Dark** | `#1E463E` | Dark teal accent |
 | **Dusty Blue** | `#8AA6B8` | Secondary accents, inactive nav |
-| **Rich Mint** | `#B9D6C8` | Eco badges, positive indicators |
-| **Ice Blue** | `#EAF0F4` | App background |
-| **Pure White** | `#FFFFFF` | Cards, search, containers |
+| **Dusty Blue Tint** | `#DFE9EF` | Secondary tinted surfaces & badges |
+| **Rich Mint** | `#B9D6C8` | Grade badges, positive indicators |
+| **Rich Mint Tint** | `#E2EFE8` | Tinted action/score containers |
+| **Ice Blue** | `#EAF0F4` | Main screen background |
+| **Pure White** | `#FFFFFF` | Cards, bottom bar, input containers |
 | **Dark Text** | `#24343A` | Primary text |
-| **Secondary Text** | `#71818A` | Supporting text |
+| **Secondary Text** | `#71818A` | Supporting text & metadata |
 | **Border** | `#DCE5E9` | Subtle card borders |
 
 ---
@@ -121,18 +144,14 @@ GreenChoice-Android/
 | Requirement | Version |
 |---|---|
 | OS | Windows 11 |
-| JDK | 17 (required) |
-| Android SDK | API 36 (platform + build-tools 36.0.0) |
+| JDK | 17 |
+| Android SDK | API 36 (platform + build-tools `36.0.0`) |
 | ADB / Platform Tools | Latest |
-| IDE | Any text editor (Android Studio **not** required) |
-
-> **Note:** No Android Emulator is required. The browser prototype (`preview/index.html`) is available for local UI review.
+| IDE | Any editor (Android Studio **not** required) |
 
 ### Environment Setup
 
-If not already done, set the following Windows **User** environment variables:
-
-```
+```text
 ANDROID_HOME = D:\Android\SDK
 PATH += D:\Android\SDK\platform-tools
 ```
@@ -146,92 +165,79 @@ cd D:\GreenChoice-Android
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`
 
+### Run Unit Tests
+
+```powershell
+cd D:\GreenChoice-Android
+.\gradlew.bat testDebugUnitTest --offline
+```
+
+Unit test coverage (23 tests across 4 suites):
+- `ProductIdentityExtractorTest` — Amazon ASIN, Flipkart `pid`, short-link non-merging, package-to-retailer mapping.
+- `ScanHistoryRepositoryTest` — Room ordering, latest-3 query, variant deduplication vs. title non-merging, retry idempotency, deletion.
+- `ChatClientTest` — Local `ServerSocket` HTTP tests for `/chat` headers/payload limits, `"(assumed)"` preservation, `429`, `404`, HTML `502`, malformed JSON, and timeouts.
+- `AskChatViewModelTest` — General & saved-product chat, follow-up history limits, retry without duplicate bubbles, product-switch cancellation, and Room timestamp immutability.
+
 ### Install to Device
 
 ```powershell
-adb devices                                       # verify device listed
+adb devices
 adb install app\build\outputs\apk\debug\app-debug.apk
 ```
 
-> ⚠️ Play Protect may show a warning on sideloaded debug builds that use `SYSTEM_ALERT_WINDOW`. This is expected for debug APKs. See **[Security Notes](#security--privacy-notes)** below.
+> ⚠️ Play Protect may display a warning when sideloading a debug APK that requests `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`, and `PACKAGE_USAGE_STATS` without a launcher icon (`android:icon`) or Play Store release signing.
 
 ---
 
-## 🌿 Floating Shopping Assistant
+## 🌿 How the Core Flows Work
 
-The core feature of GreenChoice — a floating leaf button that appears over Amazon, Flipkart, and Myntra to give real-time sustainability insights.
+### 1. Floating Shopping Assistant & Screen Analysis
+1. Grant **Draw Over Other Apps** (`SYSTEM_ALERT_WINDOW`) and optionally **Usage Access** (`PACKAGE_USAGE_STATS`) so the button auto-shows over supported apps (`Amazon`, `Flipkart`, `Myntra`, `Meesho`, and `Chrome` for testing).
+2. Enable the assistant from **Home** or **Settings** (`FloatingAssistantService`).
+3. Tap the floating 🌿 button to open the action panel:
+   - **Analyse this product**: requests explicit `MediaProjection` consent (`CaptureConsentActivity`), grabs one non-blank frame, runs ML Kit OCR (`ScreenCaptureService`), posts text to `POST /analyze_text` (`BackendClient`), shows the result, and saves identifiable scans to Room History (with **Retry save** if a local DB write fails).
+   - **Find sustainable product**: captures scrolled search-result screens (`ScreenCaptureService`), ranks products via `POST /best_across_screens` (`BestOnScreenClient`), and highlights the top pick on screen without writing candidates to History.
 
-### How It Works
+### 2. Android Share Flow
+- Sharing a product link/text (`ACTION_SEND`, `text/plain`) to GreenChoice opens `ShareReceiverActivity`, runs `POST /analyze_text`, extracts canonical retailer/URL/variant IDs via `ProductIdentityExtractor`, and saves identifiable scans to Room History.
 
-1. **Grant Permission**: The app requests the Android `Draw Over Other Apps` permission (`SYSTEM_ALERT_WINDOW`).
-2. **Enable Assistant**: Tap "Enable Floating Assistant" on the Home screen or in Settings.
-3. **Switch to a Shopping App**: The 🌿 leaf button floats over the app.
-4. **Tap the Button**: A compact panel appears with three quick actions:
-   - 🔍 Analyse this product
-   - 🌿 How sustainable is this?
-   - ♻️ Find greener alternatives
-5. **Drag to Reposition**: The button is freely draggable around the screen.
-6. **Disable**: Swipe away the persistent notification or tap "Disable" in the app.
+### 3. Local Scan History & Ask GreenChoice
+- Successful single-product scans are persisted locally in `greenchoice_history.db` (Room).
+- **Home** shows the latest 3 scans; **History** lists all saved scans offline newest-first; **Product Details** opens any record offline without altering its scan timestamp and provides **Ask about this product** and **Remove from history**.
+- **Ask GreenChoice** sends `POST /chat` via `ChatClient` using `BackendClient.BASE_URL` and `X-GC-Key`, either for general sustainability questions or grounded in a single selected Room record.
 
-> ⚠️ **Physical device required** to test overlay behaviour over third-party apps. The browser prototype (`preview/index.html`) includes a simulated overlay for desktop preview.
+---
 
-### Required Android Permissions
+## 🔐 Permissions & Privacy
 
 | Permission | Purpose |
 |---|---|
-| `SYSTEM_ALERT_WINDOW` | Draw floating button over other apps |
-| `FOREGROUND_SERVICE` | Keep service alive while assistant is active |
-| `FOREGROUND_SERVICE_SPECIAL_USE` | Required for assistive-technology foreground services (API 34+) |
-| `POST_NOTIFICATIONS` | Show "GreenChoice Assistant is active" persistent notification |
+| `SYSTEM_ALERT_WINDOW` | Draw the floating assistant button, panel, and winner highlight over shopping apps |
+| `INTERNET` | Send `/analyze`, `/analyze_text`, `/best_on_screen`, `/best_across_screens`, and `/chat` requests to the Flask backend |
+| `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE` | Keep the user-enabled floating assistant alive with a persistent notification |
+| `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Run explicit user-approved screen capture for product OCR |
+| `POST_NOTIFICATIONS` | Display active assistant / screen-capture notifications |
+| `PACKAGE_USAGE_STATS` | Optional foreground-app detection so the floating button appears only over supported shopping apps |
 
----
-
-## 🔐 Security & Privacy Notes
-
-- **Zero network access**: No `INTERNET` permission — the app makes no network calls in this phase.
-- **Zero screen monitoring**: The assistant never reads, captures, or monitors screen content automatically.
-- **Explicit consent only**: Future screen-capture analysis (Phase 6) will use `MediaProjectionManager` with the system-provided user consent dialog before capturing a single frame.
-- **No background auto-start**: The overlay service does **not** register a `BOOT_COMPLETED` receiver and never starts without explicit user action.
-- **Debug APK & Play Protect**: Sideloaded debug APKs requesting overlay permissions may trigger a Play Protect warning on some devices. This is a heuristic block, not an indication of malware — 0/66 VirusTotal vendors flag this APK. A properly signed, Play Store-distributed release build resolves this.
+Privacy safeguards enforced in code:
+- **No background screen monitoring**: `MediaProjection` starts only after a user tap and system consent prompt; one-shot capture stops immediately after acquiring a frame.
+- **Minimal local persistence**: Room stores only parsed product results (title, grade, numeric score, materials, explanation, confidence, scan time, and optional retailer/URL/variant ID) — never screenshots, raw OCR text, full Share payloads, or API keys.
+- **No automatic service restart on boot**: No `BOOT_COMPLETED` receiver is registered.
 
 ---
 
 ## 🧪 Browser Prototype
 
-An interactive multi-screen HTML prototype is available for rapid UI review without a physical device or emulator:
+An early interactive HTML UI prototype is kept at:
 
-```
+```text
 preview/index.html
 ```
 
-Open it in any modern browser. It simulates:
-- All five app screens (Home, Ask, Impact, Settings, Product Details)
-- The floating leaf button and quick-action panel
-- Navigation, chat, search, and toggles
-
----
-
-## 🗺️ Roadmap
-
-| Phase | Feature | Status |
-|---|---|---|
-| ✅ 1 | Native Android project (Kotlin + Jetpack Compose) | Done |
-| ✅ 2 | Eco Tech Rich design system | Done |
-| ✅ 3 | 5 screens + bottom navigation | Done |
-| ✅ 4 | Floating shopping assistant (UI + foreground service) | Done |
-| 🔜 5 | Screen-capture product analysis (Phase 6) | Planned |
-| 🔜 6 | AI backend integration (Gemini API) | Planned |
-| 🔜 7 | Barcode scanning | Planned |
-| 🔜 8 | Play Store release (signed, minified build) | Planned |
-
----
-
-## 📄 License
-
-This project is currently **private and proprietary**. No licence is granted to third parties.
+It is a static desktop browser mockup for visual reference and is not wired to the Room database, screen capture, or Flask backend.
 
 ---
 
 <p align="center">
-  Built with 🌿 by the GreenChoice team · Kotlin · Jetpack Compose · Material 3
+  Built with 🌿 by the GreenChoice team · Kotlin · Jetpack Compose · AndroidX Room · ML Kit
 </p>

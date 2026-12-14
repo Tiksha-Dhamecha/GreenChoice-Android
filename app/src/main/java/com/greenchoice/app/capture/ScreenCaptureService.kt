@@ -37,8 +37,8 @@ class ScreenCaptureService : Service() {
         private const val EXTRA_DATA = "data"
         private const val CHANNEL_ID = "greenchoice_capture"
         private const val NOTIFICATION_ID = 4102
-
-                const val EXTRA_MODE = "mode"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_MODE = "mode"
         const val MODE_ONE_SHOT = "one_shot"
         const val MODE_SCROLL = "scroll"
         const val ACTION_FINISH_SCROLL = "com.greenchoice.app.FINISH_SCROLL"
@@ -81,6 +81,8 @@ class ScreenCaptureService : Service() {
     private var highlighted = false
     private var lastRect: IntArray? = null
     private var lastHighlightAt = 0L
+    private var titleTokens: Set<String> = emptySet()
+    private val noiseWords = setOf("assured", "new", "get", "hot", "deal", "ad", "by", "dec", "the", "and", "with", "for", "of", "in")
     private var moving = 0
     private val screenLines = ArrayList<ArrayList<String>>()
     private val screenBoxes = ArrayList<IntArray>()
@@ -94,47 +96,128 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    //     when (intent?.action) {
+    //         ACTION_FINISH_SCROLL -> {
+    //             if (scrolling) finishScroll() else if (!tracking) stopSelf()
+    //             return START_NOT_STICKY
+    //         }
+    //         ACTION_TRACK -> {
+    //             startTracking(intent?.getStringExtra(EXTRA_TITLE).orEmpty())
+    //             return START_NOT_STICKY
+    //         }
+    //         ACTION_STOP_TRACK -> {
+    //             stopTracking(false)
+    //             return START_NOT_STICKY
+    //         }
+    //     }
+    //     try {
+    //         startAsForeground()
+    //     } catch (e: Exception) {
+    //         sendFailure("Could not start screen capture: ${e.message}")
+    //         stopSelf()
+    //         return START_NOT_STICKY
+    //     }
+
+    //     val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+    //     val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
+    //     if (data == null) {
+    //         fail("Screen capture was not approved")
+    //         return START_NOT_STICKY
+    //     }
+
+    //     // Hide the floating button and panel first so they are not in the screenshot
+    //     sendToOverlay(FloatingAssistantService.ACTION_HIDE_FOR_CAPTURE)
+    //     if (intent?.getStringExtra(EXTRA_MODE) == MODE_SCROLL) {
+    //         handler.postDelayed({ startScroll(resultCode, data) }, 700)
+    //         return START_NOT_STICKY
+    //     }
+    //     handler.postDelayed({ startCapture(resultCode, data) }, 700)
+    //     handler.postDelayed({ if (!finished) fail("No usable screen image arrived in time") }, 10_000)
+    //     return START_NOT_STICKY
+    // }
+        override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+
         when (intent?.action) {
+
             ACTION_FINISH_SCROLL -> {
-                if (scrolling) finishScroll() else if (!tracking) stopSelf()
+                if (scrolling) {
+                    finishScroll()
+                } else if (!tracking) {
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
+
             ACTION_TRACK -> {
-                startTracking(
-                    intent?.getIntExtra(EXTRA_SCREEN, 0) ?: 0,
-                    intent?.getIntArrayExtra(EXTRA_LINE_IDS) ?: IntArray(0)
-                )
+                val title = intent
+                    ?.getStringExtra(EXTRA_TITLE)
+                    .orEmpty()
+
+                startTracking(title)
                 return START_NOT_STICKY
             }
+
             ACTION_STOP_TRACK -> {
                 stopTracking(false)
                 return START_NOT_STICKY
             }
         }
+
         try {
             startAsForeground()
         } catch (e: Exception) {
-            sendFailure("Could not start screen capture: ${e.message}")
+            sendFailure(
+                "Could not start screen capture: ${e.message}"
+            )
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
+        val resultCode = intent?.getIntExtra(
+            EXTRA_RESULT_CODE,
+            0
+        ) ?: 0
+
+        val data = intent?.let {
+            IntentCompat.getParcelableExtra(
+                it,
+                EXTRA_DATA,
+                Intent::class.java
+            )
+        }
+
         if (data == null) {
             fail("Screen capture was not approved")
             return START_NOT_STICKY
         }
 
-        // Hide the floating button and panel first so they are not in the screenshot
-        sendToOverlay(FloatingAssistantService.ACTION_HIDE_FOR_CAPTURE)
+        sendToOverlay(
+            FloatingAssistantService.ACTION_HIDE_FOR_CAPTURE
+        )
+
         if (intent?.getStringExtra(EXTRA_MODE) == MODE_SCROLL) {
-            handler.postDelayed({ startScroll(resultCode, data) }, 700)
+            handler.postDelayed({
+                startScroll(resultCode, data)
+            }, 700L)
+
             return START_NOT_STICKY
         }
-        handler.postDelayed({ startCapture(resultCode, data) }, 700)
-        handler.postDelayed({ if (!finished) fail("No usable screen image arrived in time") }, 10_000)
+
+        handler.postDelayed({
+            startCapture(resultCode, data)
+        }, 700L)
+
+        handler.postDelayed({
+            if (!finished) {
+                fail("No usable screen image arrived in time")
+            }
+        }, 10_000L)
+
         return START_NOT_STICKY
     }
     override fun onDestroy() {
@@ -460,22 +543,22 @@ class ScreenCaptureService : Service() {
     }
 
     /** `screen` is 1-based, as returned by the backend; lineIds are ids on that screen. */
-    private fun startTracking(screen: Int, lineIds: IntArray) {
-        val lines = screenLines.getOrNull(screen - 1)
-        val texts = lineIds.toList().mapNotNull { lines?.getOrNull(it) }
-            .map { normalise(it) }.filter { it.length >= 8 }
-        if (texts.isEmpty()) {
-            stopTracking(true)
-            return
-        }
-        anchorKey = texts.maxByOrNull { it.length }!!
-        otherKeys = texts.filter { it != anchorKey }
-        targets = texts
-        tracking = true
-        pending = false
-        highlighted = false
-        lastKeyAt = SystemClock.uptimeMillis()
-    }
+    // private fun startTracking(screen: Int, lineIds: IntArray) {
+    //     val lines = screenLines.getOrNull(screen - 1)
+    //     val texts = lineIds.toList().mapNotNull { lines?.getOrNull(it) }
+    //         .map { normalise(it) }.filter { it.length >= 8 }
+    //     if (texts.isEmpty()) {
+    //         stopTracking(true)
+    //         return
+    //     }
+    //     anchorKey = texts.maxByOrNull { it.length }!!
+    //     otherKeys = texts.filter { it != anchorKey }
+    //     targets = texts
+    //     tracking = true
+    //     pending = false
+    //     highlighted = false
+    //     lastKeyAt = SystemClock.uptimeMillis()
+    // }
 
     private fun stopTracking(notify: Boolean) {
         tracking = false
@@ -484,6 +567,73 @@ class ScreenCaptureService : Service() {
         if (notify) sendToOverlay(FloatingAssistantService.ACTION_TRACK_ENDED)
         releaseCapture()
         end()
+    }
+
+    // private fun trackFrame(bitmap: Bitmap) {
+    //     ocrBusy = true
+    //     val density = resources.displayMetrics.density
+    //     val bannerTop = bitmap.height - (80 * density).toInt()
+    //     TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    //         .process(InputImage.fromBitmap(bitmap, 0))
+    //         .addOnSuccessListener { result ->
+    //             val visible = result.textBlocks.flatMap { it.lines }
+    //                 .filter { it.boundingBox != null && it.boundingBox!!.bottom <= bannerTop }
+    //             val anchor = visible.firstOrNull { similar(normalise(it.text), anchorKey) }
+    //             if (tracking) {
+    //                 if (anchor != null) {
+    //                     val ab = anchor.boundingBox!!
+    //                     var left = ab.left
+    //                     var top = ab.top
+    //                     var right = ab.right
+    //                     var bottom = ab.bottom
+    //                     for (l in visible) {
+    //                         if (l === anchor) continue
+    //                         val b = l.boundingBox!!
+    //                         val key = normalise(l.text)
+    //                         val near = Math.abs(b.centerY() - ab.centerY()) < 150 * density &&
+    //                             Math.abs(b.left - ab.left) < 120 * density
+    //                         if (near && key.length >= 8 && otherKeys.any { similar(key, it) }) {
+    //                             left = minOf(left, b.left)
+    //                             top = minOf(top, b.top)
+    //                             right = maxOf(right, b.right)
+    //                             bottom = maxOf(bottom, b.bottom)
+    //                         }
+    //                     }
+    //                     val rect = intArrayOf(left, top, right, bottom)
+    //                     if (!highlighted || moved(rect)) {
+    //                         highlighted = true
+    //                         lastRect = rect
+    //                         lastHighlightAt = SystemClock.uptimeMillis()
+    //                         sendToOverlay(FloatingAssistantService.ACTION_HIGHLIGHT) {
+    //                             it.putExtra(FloatingAssistantService.EXTRA_RECT, rect)
+    //                         }
+    //                     }
+    //                 } else if (highlighted) {
+    //                     highlighted = false
+    //                     sendToOverlay(FloatingAssistantService.ACTION_HIGHLIGHT_CLEAR)
+    //                 }
+    //             }
+    //             ocrBusy = false
+    //         }
+    //         .addOnFailureListener { ocrBusy = false }
+    // }
+
+        private fun tokens(t: String): Set<String> =
+        t.lowercase().split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 2 && it !in noiseWords }.toSet()
+
+    private fun startTracking(title: String) {
+        val words = tokens(title)
+        if (words.size < 3) {
+            stopTracking(true)
+            return
+        }
+        titleTokens = words
+        targets = listOf(title)
+        tracking = true
+        pending = false
+        highlighted = false
+        lastKeyAt = SystemClock.uptimeMillis()
     }
 
     private fun trackFrame(bitmap: Bitmap) {
@@ -495,7 +645,15 @@ class ScreenCaptureService : Service() {
             .addOnSuccessListener { result ->
                 val visible = result.textBlocks.flatMap { it.lines }
                     .filter { it.boundingBox != null && it.boundingBox!!.bottom <= bannerTop }
-                val anchor = visible.firstOrNull { similar(normalise(it.text), anchorKey) }
+                // For each line: how many of its words are in the winner's name, and what share of the line that is
+                val scored = visible.map { line ->
+                    val words = tokens(line.text)
+                    val hits = words.count { it in titleTokens }
+                    Triple(line, hits, if (words.isEmpty()) 0.0 else hits.toDouble() / words.size)
+                }
+                val anchor = scored.filter { it.second >= 3 && it.third >= 0.8 }
+                    .maxByOrNull { it.second }?.first
+                Log.d("GCTrack", "visible=${visible.size} anchor=${anchor?.text}")
                 if (tracking) {
                     if (anchor != null) {
                         val ab = anchor.boundingBox!!
@@ -503,13 +661,12 @@ class ScreenCaptureService : Service() {
                         var top = ab.top
                         var right = ab.right
                         var bottom = ab.bottom
-                        for (l in visible) {
-                            if (l === anchor) continue
-                            val b = l.boundingBox!!
-                            val key = normalise(l.text)
+                        for ((line, hits, share) in scored) {
+                            if (line === anchor || hits < 2 || share < 0.8) continue
+                            val b = line.boundingBox!!
                             val near = Math.abs(b.centerY() - ab.centerY()) < 150 * density &&
                                 Math.abs(b.left - ab.left) < 120 * density
-                            if (near && key.length >= 8 && otherKeys.any { similar(key, it) }) {
+                            if (near) {
                                 left = minOf(left, b.left)
                                 top = minOf(top, b.top)
                                 right = maxOf(right, b.right)
