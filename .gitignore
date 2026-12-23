@@ -6,6 +6,7 @@
 # Gradle build outputs & caches
 # ───────────────────────────────────────────
 .gradle/
+.kotlin/
 **/build/
 !gradle/wrapper/gradle-wrapper.jar
 
@@ -15,9 +16,10 @@
 local.properties
 
 # ───────────────────────────────────────────
-# Android Studio / IntelliJ IDEA
+# Android Studio / IntelliJ IDEA / VS Code
 # ───────────────────────────────────────────
 .idea/
+.vscode/
 *.iml
 *.ipr
 *.iws

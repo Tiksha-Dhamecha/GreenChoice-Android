@@ -13,7 +13,8 @@
 | 🕒 **History** | ✅ Implemented | Offline Room-backed history (`Home · Ask · History · Settings`), newest first, with retailer & grade badges |
 | 🔍 **Product Details** | ✅ Implemented | Local Room lookup by scan ID: score out of 10, grade, materials (`"Material not identified."` fallback), explanation, metadata, `"Ask about this product"`, and `"Remove from history"` |
 | ⚙️ **Settings** | ✅ Implemented | Floating Assistant toggle & permission row, `"Clear scan history"` confirmation, profile & preference controls |
-| 🌿 **Floating Shopping Assistant** | ✅ Implemented | Draggable `TYPE_APPLICATION_OVERLAY` button over Amazon, Flipkart, Myntra, Meesho (and Chrome for testing) with optional Usage Access auto-visibility |
+| 🌿 **Floating Shopping Assistant** | ✅ Implemented | Draggable `56dp` Deep Emerald FAB over Amazon, Flipkart, Myntra, Meesho (and Chrome for testing) with in-place 4-screen panel navigation (`Menu`, `Analysis Result`, `Why This Grade`, `Product Comparison`) |
+| 📊 **Why This Grade Breakdown** | ✅ Implemented | Weighted factor progress bars (`Materials` 50%, `Lifespan & reuse` 25%, `End of life` 20%, `Evidence in listing` 5%), per-item CO₂ & water estimates, and expandable details |
 | 📸 **On-Screen Capture & OCR** | ✅ Implemented | Explicit-consent `MediaProjection` capture + ML Kit on-device text recognition (`ScreenCaptureService` + `CaptureConsentActivity`) |
 | 🏆 **Multi-Product Screen Ranking** | ✅ Implemented | Scroll-based comparison (`BestOnScreenClient`) with live on-screen bounding-box highlight for the greenest pick |
 | 📤 **Android Share Analysis** | ✅ Implemented | `ShareReceiverActivity` handles `ACTION_SEND` (`text/plain`) product shares, analyses them, and saves identifiable results to Room |
@@ -32,7 +33,7 @@
 | **On-Device OCR** | Google ML Kit Text Recognition (`com.google.mlkit:text-recognition:16.0.1`) |
 | **Networking** | `HttpURLConnection` + `org.json` (`BackendClient`, `BestOnScreenClient`, `ChatClient`) |
 | **State & Lifecycle** | `AskChatViewModel` + `StateFlow` / `Flow` + `SharedPreferences` (`ServiceStateManager`) |
-| **Overlay & Capture** | `WindowManager` (`TYPE_APPLICATION_OVERLAY`), `MediaProjection`, Foreground Services |
+| **Overlay & Capture** | `WindowManager` (`TYPE_APPLICATION_OVERLAY`), bundled `Inter` font & vector drawables (`OverlayUiComponents`), `MediaProjection`, Foreground Services |
 | **Build System** | Gradle `8.11.1` (AGP `8.8.2`, Kotlin DSL) |
 | **Android SDK** | `compileSdk 36` · `minSdk 26` · `targetSdk 36` · `buildToolsVersion 36.0.0` |
 | **JDK** | Java `17` |
@@ -70,7 +71,8 @@ GreenChoice-Android/
 │       │   │   │   ├── BestOnScreenClient.kt        # POST /best_on_screen & /best_across_screens
 │       │   │   │   └── ChatClient.kt                # POST /chat with validation & error mapping
 │       │   │   ├── service/
-│       │   │   │   └── FloatingAssistantService.kt  # Overlay button, panel, highlights & save
+│       │   │   │   ├── FloatingAssistantService.kt  # Overlay button, state nav, highlights & save
+│       │   │   │   └── OverlayUiComponents.kt       # Overlay colors, Inter fonts & screen builders
 │       │   │   ├── share/
 │       │   │   │   └── ShareReceiverActivity.kt     # ACTION_SEND text/plain share receiver
 │       │   │   ├── ui/
@@ -94,7 +96,11 @@ GreenChoice-Android/
 │       │   │       ├── OverlayPermissionHelper.kt   # SYSTEM_ALERT_WINDOW helpers
 │       │   │       ├── ScanFormatters.kt            # Score, grade & timestamp formatting
 │       │   │       └── ServiceStateManager.kt       # SharedPreferences assistant state
+│       │   ├── assets/fonts/
+│       │   │   ├── Inter.ttf                        # Bundled SIL OFL variable sans-serif font
+│       │   │   └── OFL.txt
 │       │   └── res/
+│       │       ├── drawable/                        # Overlay vector icons (ic_gc_*.xml)
 │       │       └── values/
 │       │           ├── strings.xml
 │       │           └── themes.xml
@@ -104,6 +110,8 @@ GreenChoice-Android/
 │           │   └── ScanHistoryRepositoryTest.kt
 │           ├── network/
 │           │   └── ChatClientTest.kt
+│           ├── service/
+│           │   └── OverlayUiComponentsTest.kt
 │           └── ui/screens/
 │               └── AskChatViewModelTest.kt
 ├── gradle/
@@ -119,7 +127,9 @@ GreenChoice-Android/
 
 ---
 
-## 🎨 Design System — Eco Tech Rich
+## 🎨 Design System
+
+### Main App — Eco Tech Rich
 
 | Token | Hex | Usage |
 |---|---|---|
@@ -134,6 +144,17 @@ GreenChoice-Android/
 | **Dark Text** | `#24343A` | Primary text |
 | **Secondary Text** | `#71818A` | Supporting text & metadata |
 | **Border** | `#DCE5E9` | Subtle card borders |
+
+### Floating Overlay — Emerald System (Inter Typography)
+
+| Token | Hex | Usage |
+|---|---|---|
+| **Primary Emerald** | `#006B54` | Icons, CTA buttons, progress bar fill, grade `B` badge |
+| **Deep Emerald** | `#005746` | Floating leaf FAB, chip/rank text, tracking banner |
+| **Light Mint** | `#E7F7F1` | Score card, icon containers, material chips, rank tiles |
+| **Mint Accent** | `#D6F2E6` | Score badge pill, check circle, chip border |
+| **Primary / Secondary Text** | `#17211F` / `#52615E` | High-contrast body copy and supporting labels |
+| **Dividers / Track** | `#E5EBE9` / `#DCE6E3` | Card borders, row dividers, progress track |
 
 ---
 
@@ -172,7 +193,8 @@ cd D:\GreenChoice-Android
 .\gradlew.bat testDebugUnitTest --offline
 ```
 
-Unit test coverage (23 tests across 4 suites):
+Unit test coverage (28 tests across 5 suites):
+- `OverlayUiComponentsTest` — Floating overlay menu, analysis result chips/score card, factor breakdown & estimates, tied comparison rows, and grade badge colors.
 - `ProductIdentityExtractorTest` — Amazon ASIN, Flipkart `pid`, short-link non-merging, package-to-retailer mapping.
 - `ScanHistoryRepositoryTest` — Room ordering, latest-3 query, variant deduplication vs. title non-merging, retry idempotency, deletion.
 - `ChatClientTest` — Local `ServerSocket` HTTP tests for `/chat` headers/payload limits, `"(assumed)"` preservation, `429`, `404`, HTML `502`, malformed JSON, and timeouts.
@@ -194,9 +216,10 @@ adb install app\build\outputs\apk\debug\app-debug.apk
 ### 1. Floating Shopping Assistant & Screen Analysis
 1. Grant **Draw Over Other Apps** (`SYSTEM_ALERT_WINDOW`) and optionally **Usage Access** (`PACKAGE_USAGE_STATS`) so the button auto-shows over supported apps (`Amazon`, `Flipkart`, `Myntra`, `Meesho`, and `Chrome` for testing).
 2. Enable the assistant from **Home** or **Settings** (`FloatingAssistantService`).
-3. Tap the floating 🌿 button to open the action panel:
-   - **Analyse this product**: requests explicit `MediaProjection` consent (`CaptureConsentActivity`), grabs one non-blank frame, runs ML Kit OCR (`ScreenCaptureService`), posts text to `POST /analyze_text` (`BackendClient`), shows the result, and saves identifiable scans to Room History (with **Retry save** if a local DB write fails).
-   - **Find sustainable product**: captures scrolled search-result screens (`ScreenCaptureService`), ranks products via `POST /best_across_screens` (`BestOnScreenClient`), and highlights the top pick on screen without writing candidates to History.
+3. Tap the floating button to open the in-place overlay menu:
+   - **Analyse this product**: requests explicit `MediaProjection` consent (`CaptureConsentActivity`), grabs one non-blank frame, runs ML Kit OCR (`ScreenCaptureService`), posts text to `POST /analyze_text` (`BackendClient`), shows the Product Analysis Result view (score card, material chips, explanation, **Why this grade?** button), and saves identifiable scans to Room History (with **Retry save** if a local DB write fails).
+   - **Why this grade?**: shows weighted sustainability factor progress bars, CO₂/water estimates per item, and expandable extra details (reusing the recent analysis when available or capturing once).
+   - **Find sustainable product**: captures scrolled search-result screens (`ScreenCaptureService`), ranks products via `POST /best_across_screens` (`BestOnScreenClient`), tracks and highlights the top pick on screen, and displays the ranked comparison view (`N products compared` / tie count) without writing candidates to History.
 
 ### 2. Android Share Flow
 - Sharing a product link/text (`ACTION_SEND`, `text/plain`) to GreenChoice opens `ShareReceiverActivity`, runs `POST /analyze_text`, extracts canonical retailer/URL/variant IDs via `ProductIdentityExtractor`, and saves identifiable scans to Room History.

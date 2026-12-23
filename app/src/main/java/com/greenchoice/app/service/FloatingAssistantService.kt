@@ -6,12 +6,15 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
 import android.os.IBinder
+import android.transition.Fade
+import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.greenchoice.app.util.NotificationHelper
 import com.greenchoice.app.util.ServiceStateManager
@@ -109,24 +112,34 @@ class FloatingAssistantService : Service() {
     }
 
     private lateinit var windowManager: WindowManager
+    private lateinit var overlayFonts: OverlayFonts
     private var floatingView: View? = null
     private var panelView: View? = null
-    private var resultText: TextView? = null
-    private var saveStatusText: TextView? = null
-    private var retrySaveButton: TextView? = null
+    private var panelRootCard: FrameLayout? = null
+    private var panelHeaderHost: LinearLayout? = null
+    private var panelBodyHost: MaxHeightScrollView? = null
     private var captureBusy = false
     private var panelMessage: String? = null
     private var captureRetailer: String? = null
     private var pendingRetryScan: PendingScanSave? = null
-    private var saveStatusMessage: String? = null
+    private var saveSucceeded = false
     private var saveStatusError = false
     private var isSavingRetry = false
+    private enum class PanelState {
+        MENU, LOADING, ANALYSIS_RESULT, GRADE_BREAKDOWN, COMPARISON_RESULT, ERROR
+    }
+    private var panelState = PanelState.MENU
+    private var breakdownReturnState = PanelState.MENU
+    private var errorReturnState = PanelState.MENU
+    private var errorRetryLabel: String? = null
+    private var errorRetryAction: (() -> Unit)? = null
     private enum class CaptureMode { ANALYSE, BEST , SCROLL , WHY}
     private var captureMode = CaptureMode.ANALYSE
     private var highlightView: View? = null
     private var bannerView: View? = null
     private var bannerText: TextView? = null
     private var pendingScreens: List<List<ScreenLine>>? = null
+    private var lastRankedProducts: List<RankedProduct> = emptyList()
     private var lastAnalysis: AnalysisResult? = null
     private var lastAnalysisAt = 0L
     private val clearHighlight = Runnable { removeHighlight() }
@@ -175,6 +188,7 @@ class FloatingAssistantService : Service() {
         )
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        overlayFonts = OverlayFonts(this)
         handler.post(visibilityWatcher)
         ServiceStateManager.setRunning(this, true)
     }
@@ -277,9 +291,10 @@ class FloatingAssistantService : Service() {
         return lastForegroundPackage
     }
     private fun addFloatingButton() {
+        val buttonSize = dpToPx(56)
         val params = WindowManager.LayoutParams(
-            dpToPx(60),
-            dpToPx(60),
+            buttonSize,
+            buttonSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -289,7 +304,7 @@ class FloatingAssistantService : Service() {
             y = lastY ?: dpToPx(100)
         }
 
-        // Build the circular Deep Teal button with leaf emoji
+        // Build the circular Deep Emerald button with outlined vector leaf icon
         val button = buildCircleButton()
 
         // Drag + tap logic
@@ -297,12 +312,16 @@ class FloatingAssistantService : Service() {
         var touchX = 0f; var touchY = 0f
         var isDragging = false
 
-        button.setOnTouchListener { _, event ->
+        button.setOnTouchListener { v, event ->
+            val animEnabled = OverlayUiFactory.areAnimationsEnabled(this)
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x; initialY = params.y
                     touchX = event.rawX; touchY = event.rawY
                     isDragging = false
+                    if (animEnabled) {
+                        v.animate().scaleX(0.92f).scaleY(0.92f).alpha(0.90f).setDuration(90).start()
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -319,10 +338,24 @@ class FloatingAssistantService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (animEnabled) {
+                        v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
+                    }
                     if (!isDragging) {
-                        // Tap: toggle the quick-action panel
-                         removeHighlight()
-                        if (isPanelVisible) removePanel() else showPanel()
+                        // Tap: toggle the main menu panel
+                        removeHighlight()
+                        if (isPanelVisible) {
+                            removePanel()
+                        } else {
+                            panelState = PanelState.MENU
+                            showPanel()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (animEnabled) {
+                        v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
                     }
                     true
                 }
@@ -335,33 +368,7 @@ class FloatingAssistantService : Service() {
     }
 
     private fun buildCircleButton(): View {
-        val ctx = this
-
-        // Circular container
-        val frame = FrameLayout(ctx)
-        val shapeDrawable = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(deepTeal)
-            // Subtle shadow via stroke
-            setStroke(2, AndroidColor.argb(60, 0, 0, 0))
-        }
-        frame.background = shapeDrawable
-        frame.elevation = dpToPx(8).toFloat()
-
-        // Leaf emoji label
-        val label = TextView(ctx).apply {
-            text = "\uD83C\uDF3F"   // 🌿
-            textSize = 24f
-            gravity = Gravity.CENTER
-        }
-        frame.addView(
-            label,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        return frame
+        return OverlayUiFactory.createFloatingButtonView(this)
     }
 
     private fun removeFloatingButton() {
@@ -376,10 +383,16 @@ class FloatingAssistantService : Service() {
     // ─────────────────────────────────────────────────────────────────
 
     private fun showPanel() {
+        if (panelView != null) {
+            renderPanelState(animateContent = true)
+            return
+        }
         isPanelVisible = true
 
-        val panelWidth = dpToPx(280)
+        val metrics = resources.displayMetrics
+        val panelWidth = minOf(dpToPx(324), metrics.widthPixels - dpToPx(24)).coerceAtLeast(dpToPx(240))
         val panelHeight = WindowManager.LayoutParams.WRAP_CONTENT
+        val safeBottomMargin = dpToPx(164).coerceAtMost((metrics.heightPixels * 0.30f).toInt())
 
         val params = WindowManager.LayoutParams(
             panelWidth,
@@ -389,202 +402,275 @@ class FloatingAssistantService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.END
-            x = dpToPx(16)
-            y = dpToPx(170)
+            x = dpToPx(12)
+            y = safeBottomMargin
         }
 
         val panel = buildPanel()
         panelView = panel
         windowManager.addView(panel, params)
+
+        if (OverlayUiFactory.areAnimationsEnabled(this)) {
+            panelRootCard?.apply {
+                alpha = 0f
+                scaleX = 0.95f
+                scaleY = 0.95f
+                pivotX = panelWidth.toFloat()
+                pivotY = panelHeight.toFloat()
+                animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }
     }
 
     private fun buildPanel(): View {
         val ctx = this
+        val metrics = resources.displayMetrics
+        val maxBodyHeight = ((metrics.heightPixels * 0.62f).toInt() - dpToPx(64)).coerceAtLeast(dpToPx(180))
 
-        // Panel background (rounded white card)
-        val container = FrameLayout(ctx)
-        val bg = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            setColor(pureWhite)
-            cornerRadius = dpToPx(18).toFloat()
-            setStroke(1, AndroidColor.parseColor("#DCE5E9"))
-        }
-        container.background = bg
-        container.elevation = dpToPx(12).toFloat()
-
-        val inner = android.widget.LinearLayout(ctx).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(dpToPx(16), dpToPx(14), dpToPx(16), dpToPx(14))
-        }
-
-        // Header row
-        val headerRow = android.widget.LinearLayout(ctx).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val headerIcon = TextView(ctx).apply {
-            text = "\uD83C\uDF3F"
-            textSize = 18f
-        }
-        val headerLabel = TextView(ctx).apply {
-            text = "  GreenChoice Assistant"
-            textSize = 13f
-            setTextColor(deepTeal)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeBtn = TextView(ctx).apply {
-            text = "✕"
-            textSize = 14f
-            setTextColor(secondaryText)
-            setPadding(dpToPx(8), 0, 0, 0)
-            setOnClickListener { removePanel() }
-        }
-        headerRow.addView(headerIcon)
-        headerRow.addView(headerLabel)
-        headerRow.addView(closeBtn)
-        inner.addView(headerRow)
-
-        // Divider
-        val divider = View(ctx).apply {
-            setBackgroundColor(AndroidColor.parseColor("#DCE5E9"))
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                1
-            ).also { it.setMargins(0, dpToPx(10), 0, dpToPx(10)) }
-        }
-        inner.addView(divider)
-
-        // Disclaimer
-        // val disclaimer = TextView(ctx).apply {
-        //     text = "⚠\uFE0F Requires testing on physical device"
-        //     textSize = 10f
-        //     setTextColor(secondaryText)
-        //     setPadding(0, 0, 0, dpToPx(8))
-        // }
-        // inner.addView(disclaimer)
-
-        // Action buttons
-        listOf(
-            "analyse" to "\uD83D\uDD0D  Analyse this product",
-            "why" to "\uD83C\uDF3F  Why this grade?",
-            "find" to "♻\uFE0F  Find sustainable product",
-        ).forEach { (key, label) ->
-            val btn = TextView(ctx).apply {
-                text = label
-                textSize = 13f
-                setTextColor(darkText)
-                setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12))
-                val btnBg = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    setColor(iceBlue)
-                    cornerRadius = dpToPx(12).toFloat()
-                }
-                background = btnBg
-                setOnClickListener {
-                    when (key) {
-                        "analyse" -> beginCapture()
-                        "why" -> showWhyGrade()
-                        "find" -> beginCapture(CaptureMode.SCROLL)
-                    }
-                }
-            }
-            val lp = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dpToPx(8)) }
-            btn.layoutParams = lp
-            inner.addView(btn)
-        }
-        // Result area, filled in from the backend response
-        val result = TextView(ctx).apply {
-            textSize = 12f
-            setTextColor(darkText)
-            setPadding(0, dpToPx(4), 0, dpToPx(4))
-            text = panelMessage ?: ""
-            visibility = if (panelMessage != null) View.VISIBLE else View.GONE
-        }
-        resultText = result
-        inner.addView(result)
-
-        val saveStatus = TextView(ctx).apply {
-            textSize = 11f
-            setPadding(0, dpToPx(2), 0, dpToPx(2))
-        }
-        saveStatusText = saveStatus
-        inner.addView(saveStatus)
-
-        val retryBtn = TextView(ctx).apply {
-            text = "Retry save"
-            textSize = 12f
-            setTextColor(pureWhite)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(dpToPx(12), dpToPx(8), dpToPx(12), dpToPx(8))
-            gravity = Gravity.CENTER
+        val container = FrameLayout(ctx).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                setColor(deepTeal)
-                cornerRadius = dpToPx(10).toFloat()
+                setColor(OverlayColors.WHITE_BG)
+                cornerRadius = dpToPx(22).toFloat()
+                setStroke(maxOf(1, dpToPx(1)), OverlayColors.LIGHT_DIVIDER)
             }
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, dpToPx(4), 0, dpToPx(4)) }
-            setOnClickListener { retryPendingSave() }
+            elevation = dpToPx(10).toFloat()
         }
-        retrySaveButton = retryBtn
-        inner.addView(retryBtn)
-        updateSaveStatusViews()
+        panelRootCard = container
 
-        // // Note at bottom
-        // val note = TextView(ctx).apply {
-        //     text = "AI analysis requires screen capture (not yet active)"
-        //     textSize = 10f
-        //     setTextColor(secondaryText)
-        //     setPadding(0, dpToPx(4), 0, 0)
-        // }
-        // inner.addView(note)
+        val rootLayout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val headerHost = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        panelHeaderHost = headerHost
+        rootLayout.addView(headerHost)
+
+        val bodyHost = MaxHeightScrollView(ctx, maxBodyHeight).apply {
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        panelBodyHost = bodyHost
+        rootLayout.addView(bodyHost)
 
         container.addView(
-            inner,
+            rootLayout,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
             )
         )
+
+        renderPanelState(animateContent = false)
         return container
     }
-    private fun runTestAnalysis() {
-    val out = resultText ?: return
-    out.visibility = View.VISIBLE
-    out.text = "Analysing…"
-    Thread {
-        val result = BackendClient.analyze(
-            title = "Go24 pexpo Stainless Steel Water Bottle Fererro Knight Black 1000ml",
-            description = "Leakproof lid, BPA Free, Hot & Cold, food-grade stainless steel."
-        )
-        handler.post {
-            if (panelView == null) return@post   // panel was closed while waiting
-            out.text = result.fold(
-                onSuccess = { r -> "Grade ${r.grade} · ${r.score}/10\n${r.explanation}" },
-                onFailure = { e -> "Couldn't reach backend: ${e.message}" }
-            )
+
+    private fun renderPanelState(animateContent: Boolean) {
+        val headerHost = panelHeaderHost ?: return
+        val bodyHost = panelBodyHost ?: return
+        val animEnabled = OverlayUiFactory.areAnimationsEnabled(this)
+
+        if (animateContent && animEnabled) {
+            panelRootCard?.let {
+                TransitionManager.beginDelayedTransition(it, Fade().setDuration(160L))
+            }
         }
-    }.start()
-}
+
+        val showBack = panelState != PanelState.MENU && panelState != PanelState.LOADING
+        headerHost.removeAllViews()
+        headerHost.addView(
+            OverlayUiFactory.createOverlayHeader(
+                ctx = this,
+                fonts = overlayFonts,
+                showBack = showBack,
+                onBack = { handleBackNavigation() },
+                onClose = { removePanel() }
+            )
+        )
+
+        bodyHost.removeAllViews()
+        bodyHost.scrollTo(0, 0)
+
+        val contentView: View = when (panelState) {
+            PanelState.MENU -> {
+                OverlayUiFactory.showMenuContent(
+                    ctx = this,
+                    fonts = overlayFonts,
+                    animationsEnabled = animEnabled,
+                    onAnalyse = { beginCapture() },
+                    onWhyGrade = { showWhyGrade() },
+                    onFindSustainable = { beginCapture(CaptureMode.SCROLL) }
+                )
+            }
+            PanelState.LOADING -> {
+                OverlayUiFactory.createLoadingView(
+                    ctx = this,
+                    fonts = overlayFonts,
+                    message = panelMessage ?: "Working…"
+                )
+            }
+            PanelState.ANALYSIS_RESULT -> {
+                val analysis = lastAnalysis
+                if (analysis == null) {
+                    panelState = PanelState.MENU
+                    OverlayUiFactory.showMenuContent(
+                        ctx = this,
+                        fonts = overlayFonts,
+                        animationsEnabled = animEnabled,
+                        onAnalyse = { beginCapture() },
+                        onWhyGrade = { showWhyGrade() },
+                        onFindSustainable = { beginCapture(CaptureMode.SCROLL) }
+                    )
+                } else {
+                    OverlayUiFactory.showAnalysisContent(
+                        ctx = this,
+                        fonts = overlayFonts,
+                        animationsEnabled = animEnabled,
+                        analysis = analysis,
+                        formatNum = ::num,
+                        saveSucceeded = saveSucceeded,
+                        saveError = saveStatusError,
+                        isRetryingSave = isSavingRetry,
+                        hasPendingRetrySave = pendingRetryScan != null,
+                        onRetrySave = { retryPendingSave() },
+                        onWhyThisGrade = {
+                            breakdownReturnState = PanelState.ANALYSIS_RESULT
+                            panelState = PanelState.GRADE_BREAKDOWN
+                            renderPanelState(animateContent = true)
+                        }
+                    )
+                }
+            }
+            PanelState.GRADE_BREAKDOWN -> {
+                val analysis = lastAnalysis
+                if (analysis == null) {
+                    panelState = PanelState.MENU
+                    OverlayUiFactory.showMenuContent(
+                        ctx = this,
+                        fonts = overlayFonts,
+                        animationsEnabled = animEnabled,
+                        onAnalyse = { beginCapture() },
+                        onWhyGrade = { showWhyGrade() },
+                        onFindSustainable = { beginCapture(CaptureMode.SCROLL) }
+                    )
+                } else {
+                    OverlayUiFactory.showBreakdownContent(
+                        ctx = this,
+                        fonts = overlayFonts,
+                        animationsEnabled = animEnabled,
+                        analysis = analysis,
+                        formatNum = ::num,
+                        saveSucceeded = saveSucceeded,
+                        saveError = saveStatusError,
+                        isRetryingSave = isSavingRetry,
+                        hasPendingRetrySave = pendingRetryScan != null,
+                        onRetrySave = { retryPendingSave() }
+                    )
+                }
+            }
+            PanelState.COMPARISON_RESULT -> {
+                OverlayUiFactory.showComparisonContent(
+                    ctx = this,
+                    fonts = overlayFonts,
+                    ranked = lastRankedProducts,
+                    formatNum = ::num
+                )
+            }
+            PanelState.ERROR -> {
+                OverlayUiFactory.createErrorView(
+                    ctx = this,
+                    fonts = overlayFonts,
+                    animationsEnabled = animEnabled,
+                    message = panelMessage ?: "Something went wrong.",
+                    retryLabel = errorRetryLabel,
+                    onRetry = errorRetryAction,
+                    onBackToMenu = {
+                        panelState = PanelState.MENU
+                        renderPanelState(animateContent = true)
+                    }
+                )
+            }
+        }
+        bodyHost.addView(contentView)
+    }
+
+    private fun handleBackNavigation() {
+        panelState = when (panelState) {
+            PanelState.GRADE_BREAKDOWN -> {
+                if (breakdownReturnState == PanelState.ANALYSIS_RESULT && lastAnalysis != null) {
+                    PanelState.ANALYSIS_RESULT
+                } else {
+                    PanelState.MENU
+                }
+            }
+            PanelState.ERROR -> errorReturnState
+            PanelState.ANALYSIS_RESULT,
+            PanelState.COMPARISON_RESULT,
+            PanelState.LOADING,
+            PanelState.MENU -> PanelState.MENU
+        }
+        renderPanelState(animateContent = true)
+    }
+    private fun runTestAnalysis() {
+        panelState = PanelState.LOADING
+        panelMessage = "Analysing…"
+        showPanel()
+        Thread {
+            val result = BackendClient.analyze(
+                title = "Go24 pexpo Stainless Steel Water Bottle Fererro Knight Black 1000ml",
+                description = "Leakproof lid, BPA Free, Hot & Cold, food-grade stainless steel."
+            )
+            handler.post {
+                if (panelView == null) return@post
+                result.fold(
+                    onSuccess = { r ->
+                        lastAnalysis = r
+                        lastAnalysisAt = System.currentTimeMillis()
+                        breakdownReturnState = PanelState.ANALYSIS_RESULT
+                        panelState = PanelState.ANALYSIS_RESULT
+                        renderPanelState(animateContent = true)
+                    },
+                    onFailure = { e ->
+                        showError(
+                            message = "Couldn't reach backend: ${e.message}",
+                            returnState = PanelState.MENU
+                        )
+                    }
+                )
+            }
+        }.start()
+    }
     // ── Screen-capture flow ───────────────────────────────────────
 
-        private fun beginCapture(mode: CaptureMode = CaptureMode.ANALYSE) {
+    private fun beginCapture(mode: CaptureMode = CaptureMode.ANALYSE) {
         if (captureBusy) return
         captureMode = mode
         if ((mode == CaptureMode.BEST || mode == CaptureMode.SCROLL) &&
             lastForegroundPackage == "in.amazon.mShop.android.shopping"
         ) {
-            setPanelMessage("The Amazon app blocks screen capture on this phone. Open Amazon.in in Chrome to compare products.")
+            showError(
+                message = "The Amazon app blocks screen capture on this phone. Open Amazon.in in Chrome to compare products.",
+                returnState = PanelState.MENU
+            )
             return
         }
         if (mode == CaptureMode.WHY && lastForegroundPackage == "in.amazon.mShop.android.shopping") {
-            setPanelMessage("The Amazon app blocks screen capture on this phone. Tap Share on the product page and choose GreenChoice.")
+            showError(
+                message = "The Amazon app blocks screen capture on this phone. Tap Share on the product page and choose GreenChoice.",
+                returnState = PanelState.MENU
+            )
             return
         }
         val retry = pendingScreens
@@ -599,7 +685,9 @@ class FloatingAssistantService : Service() {
         }
         clearSaveStatus()
         captureBusy = true
-        setPanelMessage("Waiting for screen-capture permission…")
+        panelState = PanelState.LOADING
+        panelMessage = "Waiting for screen-capture permission…"
+        if (panelView != null) renderPanelState(animateContent = true)
         handler.removeCallbacks(captureTimeout)
         handler.postDelayed(captureTimeout, if (mode == CaptureMode.SCROLL) 120_000 else 45_000)
         startActivity(
@@ -613,12 +701,18 @@ class FloatingAssistantService : Service() {
         )
     }
 
-    private fun setPanelMessage(message: String?) {
+    private fun showError(
+        message: String,
+        returnState: PanelState = PanelState.MENU,
+        retryLabel: String? = null,
+        retryAction: (() -> Unit)? = null
+    ) {
         panelMessage = message
-        resultText?.let {
-            it.text = message ?: ""
-            it.visibility = if (message != null) View.VISIBLE else View.GONE
-        }
+        errorReturnState = returnState
+        errorRetryLabel = retryLabel
+        errorRetryAction = retryAction
+        panelState = PanelState.ERROR
+        if (panelView != null) renderPanelState(animateContent = true)
     }
 
     /** Ends the capture flow, brings the button back and shows `message` in the panel. */
@@ -628,6 +722,10 @@ class FloatingAssistantService : Service() {
         captureBusy = false
         clearSaveStatus()
         panelMessage = message
+        errorReturnState = PanelState.MENU
+        errorRetryLabel = null
+        errorRetryAction = null
+        panelState = PanelState.ERROR
         if (floatingView == null) addFloatingButton()
         removePanel()
         showPanel()
@@ -635,30 +733,17 @@ class FloatingAssistantService : Service() {
 
     private fun clearSaveStatus() {
         pendingRetryScan = null
-        saveStatusMessage = null
+        saveSucceeded = false
         saveStatusError = false
         isSavingRetry = false
-        updateSaveStatusViews()
-    }
-
-    private fun updateSaveStatusViews() {
-        saveStatusText?.let { tv ->
-            val msg = saveStatusMessage
-            tv.text = msg ?: ""
-            tv.setTextColor(if (saveStatusError) AndroidColor.parseColor("#B45309") else deepTeal)
-            tv.visibility = if (msg != null) View.VISIBLE else View.GONE
-        }
-        retrySaveButton?.visibility =
-            if (saveStatusError && pendingRetryScan != null && !isSavingRetry) View.VISIBLE else View.GONE
     }
 
     private fun retryPendingSave() {
         val pending = pendingRetryScan ?: return
         if (isSavingRetry) return
         isSavingRetry = true
-        saveStatusMessage = "Saving to History…"
         saveStatusError = false
-        updateSaveStatusViews()
+        if (panelView != null) renderPanelState(animateContent = false)
         Thread {
             val saveResult = runBlocking {
                 ScanHistoryRepository.getInstance(applicationContext).saveScan(pending)
@@ -667,14 +752,18 @@ class FloatingAssistantService : Service() {
                 isSavingRetry = false
                 if (saveResult.isSuccess) {
                     pendingRetryScan = null
-                    saveStatusMessage = "Saved to History"
+                    saveSucceeded = true
                     saveStatusError = false
                 } else {
                     pendingRetryScan = pending
-                    saveStatusMessage = "Could not save to History"
+                    saveSucceeded = false
                     saveStatusError = true
                 }
-                if (panelView != null) updateSaveStatusViews()
+                if (panelView != null &&
+                    (panelState == PanelState.ANALYSIS_RESULT || panelState == PanelState.GRADE_BREAKDOWN)
+                ) {
+                    renderPanelState(animateContent = false)
+                }
             }
         }.start()
     }
@@ -685,7 +774,8 @@ class FloatingAssistantService : Service() {
         clearSaveStatus()
         val retailerForScan = captureRetailer
         val showWhy = captureMode == CaptureMode.WHY
-        panelMessage = "Read ${text.length} characters, analysing…"
+        panelState = PanelState.LOADING
+        panelMessage = "Analysing your product…"
         if (floatingView == null) addFloatingButton()
         removePanel()
         showPanel()
@@ -707,38 +797,37 @@ class FloatingAssistantService : Service() {
                 handler.post {
                     if (saveResult == null) {
                         pendingRetryScan = null
-                        saveStatusMessage = null
+                        saveSucceeded = false
                         saveStatusError = false
                     } else if (saveResult.isSuccess) {
                         pendingRetryScan = null
-                        saveStatusMessage = "Saved to History"
+                        saveSucceeded = true
                         saveStatusError = false
                     } else {
                         pendingRetryScan = pending
-                        saveStatusMessage = "Could not save to History"
+                        saveSucceeded = false
                         saveStatusError = true
                     }
                     lastAnalysis = analysis
                     lastAnalysisAt = System.currentTimeMillis()
-                    if (panelView == null) return@post
-                    setPanelMessage(
-                        if (showWhy) whyText(analysis)
-                        else "${analysis.detectedTitle}\nGrade ${analysis.grade} · ${analysis.score}/10\n" +
-                            "${analysis.explanation}\n\nTap “Why this grade?” for the breakdown."
-                    )
-                    updateSaveStatusViews()
+                    breakdownReturnState = if (showWhy) PanelState.MENU else PanelState.ANALYSIS_RESULT
+                    panelState = if (showWhy) PanelState.GRADE_BREAKDOWN else PanelState.ANALYSIS_RESULT
+                    if (panelView != null) {
+                        renderPanelState(animateContent = true)
+                    }
                 }
             } else {
                 val err = result.exceptionOrNull()
                 handler.post {
                     clearSaveStatus()
                     if (panelView == null) return@post
-                    setPanelMessage(
-                        if (err is NoProductException) {
+                    showError(
+                        message = if (err is NoProductException) {
                             "No single product found on this screen. Open a product page and try again."
                         } else {
                             "Couldn't reach backend: ${err?.message}"
-                        }
+                        },
+                        returnState = PanelState.MENU
                     )
                 }
             }
@@ -750,6 +839,7 @@ class FloatingAssistantService : Service() {
         handler.removeCallbacks(captureTimeout)
         captureBusy = false
         clearSaveStatus()
+        panelState = PanelState.LOADING
         panelMessage = "Comparing the products on this screen…"
         if (floatingView == null) addFloatingButton()
         removePanel()
@@ -766,14 +856,15 @@ class FloatingAssistantService : Service() {
                 result.fold(
                     onSuccess = { ranked -> showBestResult(ranked, boxes) },
                     onFailure = { e ->
-                        setPanelMessage(
-                            when (e) {
+                        showError(
+                            message = when (e) {
                                 is NoProductException ->
                                     "I couldn't find a product list on this screen. Open a search-results page and try again."
                                 is NotEnoughProductsException ->
                                     "Only one product is visible. Scroll so two or more show, then try again."
                                 else -> "Couldn't reach backend: ${e.message}"
-                            }
+                            },
+                            returnState = PanelState.MENU
                         )
                     }
                 )
@@ -794,13 +885,12 @@ class FloatingAssistantService : Service() {
             right = maxOf(right, boxes[id * 4 + 2])
             bottom = maxOf(bottom, boxes[id * 4 + 3])
         }
-        val summary = "Greenest on this screen: ${best.title}\n" +
-            "Grade ${best.grade} · ${best.score}/10 · compared ${ranked.size} products"
+        lastRankedProducts = ranked
+        panelState = PanelState.COMPARISON_RESULT
         if (left == Int.MAX_VALUE) {
-            setPanelMessage("$summary\n(I couldn't work out where it is on the screen.)")
+            if (panelView != null) renderPanelState(animateContent = true) else showPanel()
             return
         }
-        panelMessage = summary
         removePanel()
         showHighlight(Rect(left, top, right, bottom), "Greenest pick · ${best.grade} ${best.score}")
     }
@@ -825,12 +915,12 @@ class FloatingAssistantService : Service() {
         val chip = TextView(this).apply {
             text = label
             textSize = 12f
-            setTextColor(pureWhite)
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(OverlayColors.WHITE_BG)
+            typeface = overlayFonts.semibold
             setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dpToPx(12).toFloat()
-                setColor(AndroidColor.parseColor("#16A34A"))
+                setColor(OverlayColors.PRIMARY_EMERALD)
             }
         }
         box.addView(
@@ -893,16 +983,17 @@ class FloatingAssistantService : Service() {
         val row = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpToPx(16), dpToPx(8), dpToPx(12), dpToPx(8))
+            setPadding(dpToPx(16), dpToPx(10), dpToPx(12), dpToPx(10))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dpToPx(16).toFloat()
-                setColor(deepTeal)
+                setColor(OverlayColors.DEEP_EMERALD)
             }
         }
         val label = TextView(this).apply {
             this.text = text
             textSize = 13f
-            setTextColor(pureWhite)
+            setTextColor(OverlayColors.WHITE_BG)
+            typeface = overlayFonts.regular
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
@@ -910,12 +1001,12 @@ class FloatingAssistantService : Service() {
         val button = TextView(this).apply {
             this.text = buttonLabel
             textSize = 14f
-            setTextColor(deepTeal)
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(OverlayColors.DEEP_EMERALD)
+            typeface = overlayFonts.semibold
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dpToPx(14).toFloat()
-                setColor(richMint)
+                setColor(OverlayColors.LIGHT_MINT)
             }
             setOnClickListener { onClick() }
         }
@@ -962,6 +1053,7 @@ class FloatingAssistantService : Service() {
         captureBusy = false
         clearSaveStatus()
         pendingScreens = screens
+        panelState = PanelState.LOADING
         panelMessage = "Comparing the products you scrolled past…"
         if (floatingView == null) addFloatingButton()
         removePanel()
@@ -976,16 +1068,24 @@ class FloatingAssistantService : Service() {
                         startTrackingBest(ranked)
                     },
                     onFailure = { e ->
-                    stopCaptureSession()
-                        if (e is NoProductException || e is NotEnoughProductsException) pendingScreens = null
-                        setPanelMessage(
-                            when (e) {
+                        stopCaptureSession()
+                        val isRetryable = !(e is NoProductException || e is NotEnoughProductsException)
+                        if (!isRetryable) pendingScreens = null
+                        showError(
+                            message = when (e) {
                                 is NoProductException ->
                                     "I couldn't find a product list in what you scrolled. Open a search-results page and try again."
                                 is NotEnoughProductsException ->
                                     "Only one product was found. Scroll through more results and try again."
                                 else ->
-                                    "Couldn't reach backend: ${e.message}\nTap Find greener alternatives to try the same screens again."
+                                    "Couldn't reach backend: ${e.message}"
+                            },
+                            returnState = PanelState.MENU,
+                            retryLabel = if (isRetryable && pendingScreens != null) "Try again" else null,
+                            retryAction = if (isRetryable) {
+                                { pendingScreens?.let { rankScrolled(it) } }
+                            } else {
+                                null
                             }
                         )
                     }
@@ -995,10 +1095,8 @@ class FloatingAssistantService : Service() {
     }
         private fun startTrackingBest(ranked: List<RankedProduct>) {
         val best = ranked.firstOrNull() ?: return
-        val top = ranked.take(3).mapIndexed { i, p ->
-            "${i + 1}. ${p.title} (${p.grade} ${p.score})"
-        }.joinToString("\n")
-        panelMessage = "Greenest of ${ranked.size} products:\n$top"
+        lastRankedProducts = ranked
+        panelState = PanelState.COMPARISON_RESULT
         trackLabel = "Greenest pick · ${best.grade} ${best.score}"
         tracking = true
         captureBusy = true          // keeps the button watcher out while we track
@@ -1025,6 +1123,7 @@ class FloatingAssistantService : Service() {
         captureBusy = false
         if (floatingView == null) addFloatingButton()
         removePanel()
+        panelState = PanelState.COMPARISON_RESULT
         showPanel()
     }
 
@@ -1040,7 +1139,9 @@ class FloatingAssistantService : Service() {
     private fun showWhyGrade() {
         val recent = lastAnalysis
         if (recent != null && System.currentTimeMillis() - lastAnalysisAt < 10 * 60 * 1000) {
-            setPanelMessage(whyText(recent))
+            breakdownReturnState = PanelState.MENU
+            panelState = PanelState.GRADE_BREAKDOWN
+            if (panelView != null) renderPanelState(animateContent = true) else showPanel()
         } else {
             beginCapture(CaptureMode.WHY)
         }
@@ -1049,47 +1150,15 @@ class FloatingAssistantService : Service() {
     private fun num(v: Double): String =
         if (v % 1.0 == 0.0) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
 
-    private fun whyText(a: AnalysisResult): String {
-        // Weights are the ones the backend uses to combine the four ratings
-        val rated = listOf(
-            Triple("Materials", a.materialsScore, 50),
-            Triple("Lifespan & reuse", a.lifespanScore, 25),
-            Triple("End of life", a.endOfLifeScore, 20),
-            Triple("Evidence in listing", a.evidenceScore, 5)
-        ).filter { it.second != null }
-        if (rated.isEmpty()) {
-            return "${a.detectedTitle}\nGrade ${a.grade} · ${num(a.score)}/10\n" +
-                "The score breakdown isn't available for this scan. Analyse the product again."
-        }
-        val lines = rated.joinToString("\n") { (name, value, weight) ->
-            "• $name: ${num(value!!)}/10 ($weight% of the score)"
-        }
-        val strongest = rated.maxByOrNull { it.second!! }!!.first
-        val weakest = rated.minByOrNull { it.second!! }!!.first
-        val materials = if (a.materials.isEmpty()) "not stated" else a.materials.joinToString(", ")
-        val footprint = listOfNotNull(
-            a.carbonKg?.let { "CO₂ ≈ ${num(it)} kg" },
-            a.waterLiters?.let { "water ≈ ${num(it)} L" }
-        ).joinToString(" · ")
-        return buildString {
-            append("Why grade ${a.grade} (${num(a.score)}/10)?\n${a.detectedTitle}\n\n$lines\n\n")
-            append("Strongest: $strongest · Weakest: $weakest\nMaterials: $materials")
-            if (footprint.isNotEmpty()) append("\nRough estimate per item: $footprint")
-            if (a.confidence.isNotBlank()) append("\nConfidence: ${a.confidence}")
-            append("\nEstimated from the listing text, not a certified rating.")
-        }
-    }
-
-
     private fun removePanel() {
         panelView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
             panelView = null
         }
         isPanelVisible = false
-        resultText = null
-        saveStatusText = null
-        retrySaveButton = null
+        panelRootCard = null
+        panelHeaderHost = null
+        panelBodyHost = null
     }
 
     // ─────────────────────────────────────────────────────────────────
